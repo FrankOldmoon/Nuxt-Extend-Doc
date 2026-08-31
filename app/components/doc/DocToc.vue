@@ -122,19 +122,21 @@ defineExpose({ rescan: scanDom })
 </script>
 
 <template>
-  <nav v-if="headings.length" class="toc" aria-label="Table of contents">
+  <nav class="toc" aria-label="Table of contents">
     <p class="toc-title">{{ t('doc.detail.onThisPage') }}</p>
-    <ul class="toc-list">
+    <ul v-if="headings.length" class="toc-list">
       <li v-for="h in headings" :key="`${h.text}-${h.level}`" :class="[`toc-${h.level}`, { active: activeId === h.id }]">
         <button type="button" class="toc-link" :id="h.id" @click="onClick(h.id)">{{ h.text }}</button>
       </li>
     </ul>
+    <p v-else class="toc-empty">{{ t('doc.detail.noHeadings') }}</p>
   </nav>
 </template>
 
 <style scoped>
 .toc { position: sticky; top: calc(var(--ui-header-height, 56px) + 24px); max-height: calc(100vh - var(--ui-header-height, 56px) - 48px); overflow-y: auto; padding-left: 16px; border-left: 1px solid var(--ui-border-muted); }
 .toc-title { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ui-text-dimmed); margin-bottom: 12px; }
+.toc-empty { font-size: .8125rem; color: var(--ui-text-muted); }
 .toc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .toc-list > li { margin: 0; }
 .toc-link { display: block; width: 100%; text-align: left; padding: 4px 8px; border-radius: 6px; font-size: .8125rem; color: var(--ui-text-muted); line-height: 1.4; transition: color .15s, background-color .15s; }
