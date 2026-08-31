@@ -15,6 +15,8 @@ import { and, asc, eq, isNull } from 'drizzle-orm'
 import { db } from '~~/server/database'
 import { configs as configsTable } from '~~/server/database/schema'
 import * as docSchema from '../database/schema'
+import { buildNavItems } from './navItems'
+import type { NavCategoryRow, NavDocRow } from './navItems'
 
 const NAVIGATION_KEY = 'site.navigation'
 
@@ -58,30 +60,11 @@ export async function syncHeaderNavigation(): Promise<void> {
       if (!firstSectionByDoc.has(s.docId)) firstSectionByDoc.set(s.docId, s.id)
     }
 
-    interface NavItem { label: string; url: string; icon?: string; description?: string; order?: number; parentId?: string | null }
-    const items: NavItem[] = []
-
-    for (const cat of categories) {
-      items.push({
-        label: cat.name,
-        url: `/?category=${cat.slug}`,
-        icon: cat.icon || undefined,
-        order: (cat.sortOrder || 0) * 10
-      })
-
-      const children = docs.filter(d => d.categoryId === cat.id)
-      for (const d of children) {
-        const first = firstSectionByDoc.get(d.id)
-        if (first == null) continue // publishable doc without sections: skip
-        items.push({
-          label: d.title,
-          url: `/doc/${d.id}/${first}`,
-          icon: d.icon || undefined,
-          description: d.excerpt || undefined,
-          parentId: cat.name
-        })
-      }
-    }
+    const items = buildNavItems(
+      categories as unknown as NavCategoryRow[],
+      docs as unknown as NavDocRow[],
+      firstSectionByDoc
+    )
 
     await db
       .insert(configsTable)

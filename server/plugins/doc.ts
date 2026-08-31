@@ -22,6 +22,7 @@ import {
 } from '~~/server/utils/dashboard/tables'
 import * as docSchema from '../database/schema'
 import { runDocMigrations } from '../database/migrate'
+import { seedMarkdownTutorial } from '../database/seedMarkdownTutorial'
 import { syncHeaderNavigation } from '../utils/syncNav'
 import {
   docCategoryMeta,
@@ -71,6 +72,11 @@ export default defineNitroPlugin(async () => {
 
   // 5. Seed sample data when the doc tables are empty (idempotent).
   await seedDefaults()
+
+  // (optional) Seed the Markdown tutorial series, gated by DOC_SEED_TUTORIAL=true.
+  if (process.env.DOC_SEED_TUTORIAL === 'true') {
+    await seedMarkdownTutorial()
+  }
 
   // 6. Rebuild the global header navigation from the doc hierarchy.
   await syncHeaderNavigation()
