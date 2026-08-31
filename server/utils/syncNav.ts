@@ -9,7 +9,7 @@
  * Because the host AppHeader matches a child to its parent by the parent's
  * LABEL (it builds a `byLabel` map), we emit:
  *   - category:  { label: cat.name, url: '/?category=<slug>', icon, order }
- *   - document:  { label, url: '/docs/<slug>', order, parentId: cat.name }
+ *   - document:  { label, url: '/doc/<docId>/<firstSectionId>', order, parentId: cat.name }
  */
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { db } from '~~/server/database'
@@ -44,6 +44,18 @@ export async function syncHeaderNavigation(): Promise<void> {
       .where(and(eq(docSchema.docDocs.isActive, true), eq(docSchema.docDocs.status, 'published'), isNull(docSchema.docDocs.deletedAt)))
       .orderBy(asc(docSchema.docDocs.sortOrder), asc(docSchema.docDocs.id))
 
+    // First active section per published doc → deep-link target.
+    const sections = await db
+      .select({ docId: docSchema.docSections.docId, id: docSchema.docSections.id, sortOrder: docSchema.docSections.sortOrder })
+      .from(docSchema.docSections)
+      .where(and(eq(docSchema.docSections.isActive, true), isNull(docSchema.docSections.deletedAt)))
+      .orderBy(asc(docSchema.docSections.sortOrder), asc(docSchema.docSections.id))
+
+    const firstSectionByDoc = new Map<number, number>()
+    for (const s of sections) {
+      if (!firstSectionByDoc.has(s.docId)) firstSectionByDoc.set(s.docId, s.id)
+    }
+
     interface NavItem { label: string; url: string; icon?: string; order?: number; parentId?: string | null }
     const items: NavItem[] = []
 
@@ -57,9 +69,11 @@ export async function syncHeaderNavigation(): Promise<void> {
 
       const children = docs.filter(d => d.categoryId === cat.id)
       for (const d of children) {
+        const first = firstSectionByDoc.get(d.id)
+        if (first == null) continue // publishable doc without sections: skip
         items.push({
           label: d.title,
-          url: `/docs/${d.slug}`,
+          url: `/doc/${d.id}/${first}`,
           parentId: cat.name
         })
       }

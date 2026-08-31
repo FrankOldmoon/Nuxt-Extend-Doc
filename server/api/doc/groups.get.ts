@@ -1,15 +1,15 @@
 /**
  * Public — list the doc category groups for the home page.
  *
- * Returns every active category with its active, published documents.
- * Grouped exactly like the header navigation so the home page cards can mirror
- * the header structure. No auth required.
+ * Returns every active category with its active, published documents. Each
+ * document carries `firstSectionId` so cards / the header can deep-link into
+ * the document's first section page. No auth required.
  *
  * Returns: DocCategoryGroup[]
  */
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { db } from '~~/server/database'
-import { docCategories, docDocs } from '../../database/schema'
+import { docCategories, docDocs, docSections } from '../../database/schema'
 
 export interface DocDocView {
   id: number
@@ -19,6 +19,10 @@ export interface DocDocView {
   icon: string | null
   status: string
   publishedAt: Date | null
+  /** First active section of the doc (the deep-link target), if any. */
+  firstSectionId: number | null
+  /** Total count of active sections in the doc. */
+  sectionCount: number
 }
 
 export interface DocCategoryGroup {
@@ -60,6 +64,20 @@ export default defineEventHandler(async (): Promise<DocCategoryGroup[]> => {
     .where(and(eq(docDocs.isActive, true), eq(docDocs.status, 'published'), isNull(docDocs.deletedAt)))
     .orderBy(asc(docDocs.sortOrder), asc(docDocs.id))
 
+  // First active section per doc (for deep-linking) + section counts.
+  const sections = await db
+    .select({ docId: docSections.docId, id: docSections.id, sortOrder: docSections.sortOrder })
+    .from(docSections)
+    .where(and(eq(docSections.isActive, true), isNull(docSections.deletedAt)))
+    .orderBy(asc(docSections.sortOrder), asc(docSections.id))
+
+  const firstByDoc = new Map<number, number>()
+  const countByDoc = new Map<number, number>()
+  for (const s of sections) {
+    countByDoc.set(s.docId, (countByDoc.get(s.docId) ?? 0) + 1)
+    if (!firstByDoc.has(s.docId)) firstByDoc.set(s.docId, s.id)
+  }
+
   return categories.map((cat) => ({
     id: cat.id,
     name: cat.name,
@@ -68,6 +86,10 @@ export default defineEventHandler(async (): Promise<DocCategoryGroup[]> => {
     icon: cat.icon,
     docs: docs
       .filter(d => d.categoryId === cat.id)
-      .map(({ categoryId, sortOrder, ...rest }) => rest) as DocDocView[]
+      .map(({ categoryId, sortOrder, ...rest }) => ({
+        ...rest,
+        firstSectionId: firstByDoc.get(rest.id) ?? null,
+        sectionCount: countByDoc.get(rest.id) ?? 0
+      })) as DocDocView[]
   }))
 })

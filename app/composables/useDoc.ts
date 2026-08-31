@@ -3,20 +3,20 @@
  * The shapes below mirror `server/api/doc/*` return values.
  */
 import type { DocCategoryGroup } from '../server/api/doc/groups.get'
-import type { DocDetail } from '../server/api/doc/docs/[slug].get'
+import type { DocSectionPage } from '../server/api/doc/doc/[docId]/[sectionId].get'
 
-export type { DocCategoryGroup, DocDetail }
+export type { DocCategoryGroup, DocSectionPage }
 
 /** SSR-fetch the category groups (categories + their published docs) for the home page. */
 export function useDocGroups() {
   return useAsyncData<DocCategoryGroup[]>('doc:groups', () => $fetch<DocCategoryGroup[]>('/api/doc/groups'), { default: () => [] })
 }
 
-/** SSR-fetch a single document with its ordered sections. */
-export function useDocDetail(slug: () => string) {
-  return useAsyncData<DocDetail>(
-    `doc:detail-${slug()}`,
-    () => $fetch<DocDetail>(`/api/doc/docs/${slug()}`)
+/** SSR-fetch a single document section page at /doc/:docId/:sectionId. */
+export function useDocSectionPage(docId: () => number, sectionId: () => number) {
+  return useAsyncData<DocSectionPage>(
+    `doc:page-${docId()}-${sectionId()}`,
+    () => $fetch<DocSectionPage>(`/api/doc/doc/${docId()}/${sectionId()}`)
   )
 }
 

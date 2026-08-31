@@ -30,7 +30,7 @@ modules/doc/
 ├── app/
 │   ├── pages/
 │   │   ├── index.vue             # Overrides the host root `/` → doc home (cards)
-│   │   └── docs/[slug].vue       # Document reader (left outline / body / right TOC)
+│   │   └── doc/[docId]/[sectionId].vue # Section reader page (one section per URL)
 │   ├── components/doc/
 │   │   ├── DocCard.vue           # Single document card on the home grid
 │   │   ├── DocCategoryDocEditor.vue # Drag-and-drop category → document editor
@@ -44,8 +44,8 @@ modules/doc/
 │   │   ├── schema.ts             # Drizzle tables: doc_categories, doc_docs, doc_sections
 │   │   └── migrate.ts            # Idempotent DDL (doc_ prefix, IF NOT EXISTS)
 │   ├── api/doc/
-│   │   ├── groups.get.ts         # Active categories → published documents (home)
-│   │   ├── docs/[slug].get.ts    # Document metadata + its ordered sections
+│   │   ├── groups.get.ts         # Active categories → published documents (with first section)
+│   │   ├── doc/[docId]/[sectionId].get.ts # Section page (doc + section + outline + prev/next)
 │   │   ├── docs/sections/reorder.post.ts # Persist section drag order
 │   │   └── sync-nav.post.ts      # Regenerate the host header navigation
 │   ├── utils/
@@ -69,12 +69,16 @@ like blog posts.
 
 ## Document reader (Nuxt Content-style)
 
-Each document page at `/docs/:slug` renders a three-column layout:
+Each **section is its own page** at `/doc/:docId/:sectionId` (e.g. `/doc/1/1`
+for the first section of the first document). A section page renders a
+three-column layout:
 
 - **Left** — outline of the document's sections; drag to reorder (persisted via
-  the reorder API), click to jump, edit/delete each section.
-- **Center** — the rendered section bodies.
-- **Right** — per-page table of contents (h1/h2/h3) with scroll-spy.
+  the reorder API), click to jump to another section, edit/delete each section.
+- **Center** — the current section's body only.
+- **Right** — table of contents (h1/h2/h3) for the current section, with
+  scroll-spy.
+- A prev / next pager moves between neighbouring sections of the same document.
 
 ## Global header navigation
 
@@ -84,7 +88,7 @@ config value from the active doc hierarchy: each category becomes a top-level
 header item and its published documents become nested children. The host
 `AppHeader` reads this config, so the doc navigation appears globally.
 
-- Clicking a header document navigates to `/docs/<slug>`.
+- Clicking a header document navigates to `/doc/<docId>/<firstSectionId>`.
 - Clicking a header category navigates to `/ ?category=<slug>` (filtering the
   home cards to that category).
 

@@ -5,6 +5,7 @@
       "subtitle": "Browse documents organised by category.",
       "edit": "Edit",
       "empty": "No documents yet.",
+      "sections": "{n} sections",
       "publishedAt": "Published {date}"
     },
     "detail": {

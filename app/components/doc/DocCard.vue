@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Doc module — single document card for the home page.
- * Clicking navigates to the document reader page.
+ * Clicking navigates to the document's first section page (`/doc/:docId/:sectionId`).
  */
 import type { DocDocView, DocCategoryGroup } from '../../server/api/doc/groups.get'
 
@@ -11,13 +11,19 @@ defineProps<{
 }>()
 
 const { t } = useI18n()
+
+function target(doc: DocDocView) {
+  if (doc.firstSectionId != null) return `/doc/${doc.id}/${doc.firstSectionId}`
+  return undefined
+}
 </script>
 
 <template>
   <UCard
     as="article"
     class="group flex cursor-pointer flex-col transition hover:shadow-lg"
-    @click="navigateTo(`/docs/${doc.slug}`)"
+    :to="target(doc) || undefined"
+    :disabled="!target(doc)"
   >
     <div class="flex items-start gap-3">
       <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
@@ -28,7 +34,7 @@ const { t } = useI18n()
           {{ doc.title }}
         </h3>
         <p class="text-xs text-dimmed">
-          {{ category.name }}
+          {{ category.name }} · {{ t('doc.home.sections', { n: doc.sectionCount }) }}
         </p>
       </div>
     </div>
