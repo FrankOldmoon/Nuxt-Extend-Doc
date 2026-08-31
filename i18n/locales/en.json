@@ -12,7 +12,7 @@
       "title": "Document",
       "notFound": "Document not found.",
       "outline": "On this page",
-      "addSection": "Add section",
+      "addRoot": "New top-level",
       "editSection": "Edit section",
       "createSection": "New section",
       "deleteSection": "Delete section",

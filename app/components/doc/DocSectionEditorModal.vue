@@ -15,6 +15,8 @@ const props = defineProps<{
   docId?: number | null
   /** Preset parent section id on create (from the tree editor). */
   parentId?: number | null
+  /** Preset sibling-insertion target id so the new section sorts right after it. */
+  afterId?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -118,14 +120,17 @@ async function save() {
       errorMsg.value = Object.values(errs).join('; ')
       return
     }
+    let saved: Record<string, unknown> | null = null
     if (modalMode.value === 'create') {
-      await cPost('/api/dashboard/data/docSections', payload)
+      const res = await cPost<{ item?: Record<string, unknown> }>('/api/dashboard/data/docSections', payload)
+      saved = res?.item ?? form.value
       toast.add({ title: t('dashboard.crud.createSuccess'), color: 'success' })
     } else if (editing.value?.id != null) {
       await cPut(`/api/dashboard/data/docSections/${editing.value.id}`, payload)
+      saved = { ...form.value, id: editing.value.id }
       toast.add({ title: t('dashboard.crud.updateSuccess'), color: 'success' })
     }
-    emit('saved', form.value)
+    emit('saved', saved ?? {})
     emit('update:open', false)
   } catch (e) {
     errorMsg.value = (e as any)?.data?.message || t('dashboard.crud.saveFailed')

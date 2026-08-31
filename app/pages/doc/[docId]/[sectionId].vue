@@ -65,33 +65,91 @@ watch(outline, (val) => {
 }, { immediate: true })
 
 const collapsedKeys = ref(new Set<string>())
+
+// Section block helpers (mirror host BaseTreeEditor): a node's "block" is the
+// node plus all its descendants (contiguous, deeper depth).
+function blockEnd(list: FlatNode[], startIdx: number): number {
+  const depth = list[startIdx].depth
+  let end = startIdx
+  for (let i = startIdx + 1; i < list.length; i++) {
+    if (list[i].depth <= depth) break
+    end = i
+  }
+  return end
+}
+
+let tempId = -1
+function tempNode(parentId: number | null, depth: number, afterIdx: number): FlatNode {
+  return { _key: genKey(), id: tempId--, parentId, label: '', depth }
+}
+
+/** Insert a placeholder "new section" node into flatTree at the right spot. */
+function insertPlaceholder(kind: 'root' | 'sibling' | 'child', index: number): FlatNode {
+  const list = [...flatTree.value]
+  let node: FlatNode
+  if (kind === 'root') {
+    node = tempNode(null, 0, list.length)
+    list.push(node)
+  } else {
+    const target = list[index]
+    if (!target) return tempNode(null, 0, list.length)
+    if (kind === 'child') {
+      if (target.depth >= 2) return tempNode(null, 0, list.length) // depth cap
+      // Find the end of the target's direct children block.
+      let insertAt = index + 1
+      while (insertAt < list.length && list[insertAt].depth > target.depth) insertAt++
+      node = tempNode(target.id, target.depth + 1, insertAt)
+      list.splice(insertAt, 0, node)
+    } else {
+      // sibling → right after the target's whole block
+      const end = blockEnd(list, index)
+      node = tempNode(target.parentId, target.depth, end + 1)
+      list.splice(end + 1, 0, node)
+    }
+  }
+  flatTree.value = list
+  return node
+}
+
+// ---- add actions ----
+const pendingPlaceholder = ref<FlatNode | null>(null)
+
 function onTreeAddRoot() {
-  openCreate(null)
+  pendingPlaceholder.value = insertPlaceholder('root', 0)
+  openCreateFor(pendingPlaceholder.value)
 }
 function onTreeAddSibling(index: number) {
-  const node = flatTree.value[index]
-  openCreate(node?.parentId ?? null)
+  pendingPlaceholder.value = insertPlaceholder('sibling', index)
+  if (pendingPlaceholder.value) openCreateFor(pendingPlaceholder.value)
 }
 function onTreeAddChild(index: number) {
-  const node = flatTree.value[index]
-  if (node && node.depth < 2) openCreate(node.id)
+  pendingPlaceholder.value = insertPlaceholder('child', index)
+  if (pendingPlaceholder.value) openCreateFor(pendingPlaceholder.value)
 }
 function onTreeDelete(index: number) {
   const node = flatTree.value[index]
   if (node) removeSection(node.id)
 }
 
+function openCreateFor(placeholder: FlatNode) {
+  editorItem.value = null
+  editorParent.value = placeholder.parentId
+  editorOpen.value = true
+}
+
 // Persist the flattened tree as { id, parentId, sortOrder } nodes.
 const reordering = ref(false)
 async function onTreeSaved() {
-  // Rebuild parentId from the current DFS order + depth: track the most recent
-  // node at each depth; a node's parent is the nearest shallower sibling whose
-  // depth is exactly one less.
-  const nodes = flatTree.value.map((n, i) => {
+  // Skip unfinished placeholder nodes (temp negative ids).
+  const real = flatTree.value.filter(n => n.id >= 0)
+  if (real.length === 0) return
+  // Rebuild parentId from the current DFS order + depth: a node's parent is the
+  // nearest shallower sibling whose depth is exactly one less.
+  const nodes = real.map((n, i) => {
     let parentId: number | null = null
     for (let j = i - 1; j >= 0; j--) {
-      if (flatTree.value[j].depth === n.depth - 1) { parentId = flatTree.value[j].id; break }
-      if (flatTree.value[j].depth < n.depth - 1) break
+      if (real[j].depth === n.depth - 1) { parentId = real[j].id; break }
+      if (real[j].depth < n.depth - 1) break
     }
     return { id: n.id, parentId, sortOrder: i + 1 }
   })
@@ -114,20 +172,32 @@ async function onTreeSaved() {
 const editorOpen = ref(false)
 const editorItem = ref<Record<string, unknown> | null>(null)
 const editorParent = ref<number | null | undefined>(undefined)
+const editorAfterId = ref<number | null | undefined>(undefined)
 
-function openCreate(parentId?: number | null | undefined) {
-  editorItem.value = null
-  editorParent.value = parentId === undefined ? null : parentId
-  editorOpen.value = true
-}
 function openEdit(id?: number) {
   editorItem.value = { id: id ?? sectionId.value }
   editorParent.value = undefined
   editorOpen.value = true
 }
-async function onSaved() {
-  toast.add({ title: t('dashboard.crud.saveSuccess'), color: 'success' })
+async function onSaved(record: Record<string, unknown>) {
+  // If this save finished creating a new tree node, swap the placeholder for
+  // the real id and persist the whole tree so its position is exact.
+  if (pendingPlaceholder.value) {
+    const id = Number(record?.id)
+    if (Number.isInteger(id) && id > 0) {
+      const idx = flatTree.value.findIndex(n => n._key === pendingPlaceholder.value!._key)
+      if (idx !== -1) {
+        flatTree.value[idx] = { ...flatTree.value[idx], id, label: String(record.title ?? flatTree.value[idx].label) }
+      }
+    }
+    pendingPlaceholder.value = null
+    editorOpen.value = false
+    toast.add({ title: t('dashboard.crud.saveSuccess'), color: 'success' })
+    await onTreeSaved()
+    return
+  }
   editorOpen.value = false
+  toast.add({ title: t('dashboard.crud.saveSuccess'), color: 'success' })
   await refresh(true)
 }
 
@@ -164,9 +234,6 @@ async function removeSection(id: number) {
           </div>
 
           <div class="space-y-1">
-            <div v-if="canEdit" class="mb-2 flex items-center gap-2">
-              <UButton size="xs" icon="i-lucide-folder-plus" color="primary" variant="soft" :label="t('doc.detail.addSection')" @click="openCreate(null)" />
-            </div>
             <BaseTreeEditor
               v-if="flatTree.length"
               v-model="flatTree"
@@ -174,6 +241,7 @@ async function removeSection(id: number) {
               :max-depth="3"
               :get-label="(n: any) => n.label"
               :get-depth="(n: any) => n.depth"
+              class="base-tree-editor"
               @add-root="onTreeAddRoot"
               @add-sibling="onTreeAddSibling"
               @add-child="onTreeAddChild"
@@ -182,29 +250,42 @@ async function removeSection(id: number) {
               <template #item="{ item, itemKey }">
                 <button
                   class="flex-1 min-w-0 text-left text-sm truncate rounded px-1 py-0.5 transition-colors"
-                  :class="item.id === sectionId ? 'text-primary font-medium' : 'text-muted hover:text-highlighted'"
+                  :class="item.id >= 0 && item.id === sectionId ? 'text-primary font-medium' : 'text-muted hover:text-highlighted'"
+                  :disabled="item.id < 0"
                   @click="goToSection(item.id)"
                 >
                   {{ item.label }}
+                  <span v-if="item.id < 0" class="ml-1 text-xs text-dimmed">(new)</span>
                 </button>
               </template>
             </BaseTreeEditor>
             <template v-else>
               <p v-if="!reordering" class="text-sm text-muted">{{ t('doc.detail.noSections') }}</p>
             </template>
+            <p v-if="!flatTree.length && reordering" class="text-sm text-muted">{{ t('common.loading') }}</p>
 
-            <UButton
-              v-if="canEdit && flatTree.length"
-              size="xs"
-              icon="i-lucide-save"
-              color="primary"
-              variant="outline"
-              block
-              :loading="reordering"
-              :label="t('doc.detail.saveOutline')"
-              class="mt-1"
-              @click="onTreeSaved"
-            />
+            <div v-if="canEdit" class="mt-2 flex items-center gap-2">
+              <UButton
+                size="xs"
+                icon="i-lucide-plus"
+                color="neutral"
+                variant="outline"
+                flex-1
+                :label="t('doc.detail.addRoot')"
+                @click="onTreeAddRoot"
+              />
+              <UButton
+                v-if="flatTree.length"
+                size="xs"
+                icon="i-lucide-save"
+                color="primary"
+                variant="solid"
+                flex-1
+                :loading="reordering"
+                :label="t('doc.detail.saveOutline')"
+                @click="onTreeSaved"
+              />
+            </div>
           </div>
         </div>
       </aside>
@@ -256,9 +337,9 @@ async function removeSection(id: number) {
         <!-- Section actions: below the TOC -->
         <div v-if="canEdit" class="mt-6 border-t border-default pt-4">
           <p class="mb-3 text-xs text-dimmed">{{ t('doc.detail.readingTime', { minutes: readingTime }) }}</p>
-          <div class="flex flex-col gap-2">
-            <UButton icon="i-lucide-pencil" color="primary" variant="soft" block :label="t('doc.detail.editSection')" @click="openEdit()" />
-            <BaseConfirmButton icon="i-lucide-trash-2" color="error" variant="soft" block :label="t('common.delete')"
+          <div class="flex items-center gap-2">
+            <UButton icon="i-lucide-pencil" color="primary" variant="soft" flex-1 :label="t('doc.detail.editSection')" @click="openEdit()" />
+            <BaseConfirmButton icon="i-lucide-trash-2" color="error" variant="soft" flex-1 :label="t('common.delete')"
               :confirm-text="t('common.confirmDelete')" :loading="deleting" @confirm="removeSection(sectionId)" />
           </div>
         </div>
@@ -275,3 +356,12 @@ async function removeSection(id: number) {
     />
   </UContainer>
 </template>
+
+<style scoped>
+/* The host BaseTreeEditor renders a built-in "add root" button at the bottom;
+   we hide it because this page provides its own add-root control in a row with
+   the save-outline button. */
+.base-tree-editor :deep(.mt-1) {
+  display: none;
+}
+</style>

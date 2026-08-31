@@ -12,7 +12,7 @@
       "title": "文档",
       "notFound": "未找到该文档。",
       "outline": "目录",
-      "addSection": "新增章节",
+      "addRoot": "新增顶层",
       "editSection": "编辑章节",
       "createSection": "新建章节",
       "deleteSection": "删除章节",
