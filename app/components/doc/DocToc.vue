@@ -1,15 +1,51 @@
 <script setup lang="ts">
 /**
  * Doc module — Table of Contents sidebar (right column).
- * Scans the rendered body (h1/h2/h3) inside a container, shows a nested
- * 1–3 level list with scroll-spy, and smooth-scrolls on click.
+ *
+ * SSR-friendly: when a Tiptap `json` document is provided, the heading list is
+ * derived directly from the document structure (pure/data-driven), so the nav
+ * renders during SSR. On the client the headings still get real DOM ids and
+ * scroll-spy is attached by scanning the rendered container.
  */
+interface TocHeading { id: string, text: string, level: 1 | 2 | 3 }
+
 const props = withDefaults(defineProps<{
   container?: string
-}>(), { container: '.doc-article' })
+  /** Tiptap JSON document used to precompute headings at SSR time. */
+  json?: Record<string, unknown> | null
+}>(), { container: '.doc-article', json: null })
 
 const { t } = useI18n()
-const headings = ref<Array<{ id: string, text: string, level: 1 | 2 | 3 }>>([])
+
+// ---- Data-driven headings (works during SSR) ----
+function extractHeadings(node: any, out: TocHeading[]): void {
+  if (!node || typeof node !== 'object') return
+  if (node.type === 'heading' && typeof node.attrs?.level === 'number' && node.attrs.level >= 1 && node.attrs.level <= 3) {
+    const text = extractText(node)
+    if (text) out.push({ id: '', text, level: node.attrs.level as 1 | 2 | 3 })
+  }
+  if (Array.isArray(node.content)) node.content.forEach((c: any) => extractHeadings(c, out))
+}
+function extractText(node: any): string {
+  const parts: string[] = []
+  const walk = (n: any) => {
+    if (!n) return
+    if (n.type === 'text' && typeof n.text === 'string') parts.push(n.text)
+    if (Array.isArray(n.content)) n.content.forEach(walk)
+  }
+  walk(node)
+  return parts.join(' ').trim()
+}
+
+const dataHeadings = computed<TocHeading[]>(() => {
+  if (!props.json) return []
+  const out: TocHeading[] = []
+  extractHeadings(props.json, out)
+  return out
+})
+
+// ---- DOM-scanned headings (client only) ----
+const domHeadings = ref<TocHeading[]>([])
 const activeId = ref('')
 
 let rootEl: HTMLElement | null = null
@@ -19,12 +55,12 @@ function slugify(text: string, index: number): string {
   return `doc-toc-${index}-${text.toLowerCase().replace(/\s+/g, '-').replace(/[^\w\u4e00-\u9fa5-]/g, '').slice(0, 60) || index}`
 }
 
-function scan() {
-  headings.value = []
+function scanDom() {
+  domHeadings.value = []
   rootEl = document.querySelector(props.container)
   if (!rootEl) return
   const nodes = Array.from(rootEl.querySelectorAll('h1, h2, h3'))
-  const list: Array<{ id: string, text: string, level: 1 | 2 | 3 }> = []
+  const list: TocHeading[] = []
   nodes.forEach((node, i) => {
     const el = node as HTMLElement
     const level = Number(el.tagName[1]) as 1 | 2 | 3
@@ -33,7 +69,7 @@ function scan() {
     el.style.scrollMarginTop = 'calc(var(--ui-header-height, 56px) + 24px)'
     list.push({ id, text: (el.textContent || '').trim(), level })
   })
-  headings.value = list
+  domHeadings.value = list
 
   observer?.disconnect()
   if (list.length === 0) return
@@ -61,11 +97,11 @@ function onClick(id: string) {
 // Recompute once the (async) rendered bodies have appeared.
 async function retryScan(count = 0) {
   const hasEls = !!document.querySelector(`${props.container} h1, ${props.container} h2, ${props.container} h3`)
-  if (hasEls || count > 20) { scan(); return }
+  if (hasEls || count > 20) { scanDom(); return }
   setTimeout(() => retryScan(count + 1), 250)
 }
 
-function onResize() { scan() }
+function onResize() { scanDom() }
 
 onMounted(() => {
   retryScan()
@@ -76,15 +112,21 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
 })
 
-defineExpose({ rescan: scan })
+// Use data-precomputed headings on SSR; fall back to DOM-scanned on client.
+const headings = computed<TocHeading[]>(() => {
+  if (import.meta.server) return dataHeadings.value
+  return domHeadings.value.length ? domHeadings.value : dataHeadings.value
+})
+
+defineExpose({ rescan: scanDom })
 </script>
 
 <template>
   <nav v-if="headings.length" class="toc" aria-label="Table of contents">
     <p class="toc-title">{{ t('doc.detail.onThisPage') }}</p>
     <ul class="toc-list">
-      <li v-for="h in headings" :key="h.id" :class="[`toc-${h.level}`, { active: activeId === h.id }]">
-        <button type="button" class="toc-link" @click="onClick(h.id)">{{ h.text }}</button>
+      <li v-for="h in headings" :key="`${h.text}-${h.level}`" :class="[`toc-${h.level}`, { active: activeId === h.id }]">
+        <button type="button" class="toc-link" :id="h.id" @click="onClick(h.id)">{{ h.text }}</button>
       </li>
     </ul>
   </nav>

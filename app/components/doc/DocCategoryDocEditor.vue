@@ -109,6 +109,7 @@ async function saveCategory() {
     dirty.value = true
     toast.add({ title: t('dashboard.crud.saveSuccess'), color: 'success' })
     if (editingCategory.value != null) await load()
+    void autoSync()
   } catch (e) {
     toast.add({ title: (e as any)?.data?.message || t('dashboard.crud.saveFailed'), color: 'error' })
   }
@@ -120,6 +121,7 @@ async function deleteCategory(cat: CatRow) {
     categories.value = categories.value.filter(c => c.id !== cat.id)
     dirty.value = true
     toast.add({ title: t('dashboard.crud.deleted'), color: 'success' })
+    void autoSync()
   } catch (e) {
     toast.add({ title: (e as any)?.data?.message || t('dashboard.crud.deleteFailed'), color: 'error' })
   }
@@ -163,6 +165,7 @@ async function saveDoc() {
     dirty.value = true
     toast.add({ title: t('dashboard.crud.saveSuccess'), color: 'success' })
     await load()
+    void autoSync()
   } catch (e) {
     toast.add({ title: (e as any)?.data?.message || t('dashboard.crud.saveFailed'), color: 'error' })
   }
@@ -175,6 +178,7 @@ async function deleteDoc(doc: DocRow) {
     rebuildCatDocs()
     dirty.value = true
     toast.add({ title: t('dashboard.crud.deleted'), color: 'success' })
+    void autoSync()
   } catch (e) {
     toast.add({ title: (e as any)?.data?.message || t('dashboard.crud.deleteFailed'), color: 'error' })
   }
@@ -193,6 +197,7 @@ async function onDocsChanged(catId: number) {
   try {
     await Promise.all(updates.map(u => cPut(`/api/dashboard/data/docDocs/${u.id}`, { sortOrder: u.sortOrder })))
     dirty.value = true
+    void autoSync()
   } catch (e) {
     toast.add({ title: (e as any)?.data?.message || t('doc.editor.orderFailed'), color: 'error' })
     await load()
@@ -205,6 +210,7 @@ async function onCategoriesChanged() {
   try {
     await Promise.all(updates.map(u => cPut(`/api/dashboard/data/docCategories/${u.id}`, { sortOrder: u.sortOrder })))
     dirty.value = true
+    void autoSync()
   } catch (e) {
     toast.add({ title: (e as any)?.data?.message || t('doc.editor.orderFailed'), color: 'error' })
     await load()
@@ -213,10 +219,21 @@ async function onCategoriesChanged() {
 
 // ---- Save & sync ----
 const saving = ref(false)
+
+/** Fire-and-forget: rebuild header nav + refresh public config from current DB. */
+async function autoSync() {
+  try {
+    await cRequest('/api/doc/sync-nav', { method: 'POST' })
+    await refreshNuxtData('config:public').catch(() => {})
+  } catch (e) {
+    console.warn('[doc-editor] nav sync failed (ignored):', e)
+  }
+}
+
 async function save() {
   saving.value = true
   try {
-    await syncNavigation()
+    await autoSync()
     dirty.value = false
     emit('saved')
   } catch (e) {
@@ -224,11 +241,6 @@ async function save() {
   } finally {
     saving.value = false
   }
-}
-
-async function syncNavigation() {
-  await cRequest('/api/doc/sync-nav', { method: 'POST' })
-  await refreshNuxtData('config:public').catch(() => {})
 }
 </script>
 
