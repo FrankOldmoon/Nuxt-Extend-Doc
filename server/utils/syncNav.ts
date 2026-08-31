@@ -37,6 +37,8 @@ export async function syncHeaderNavigation(): Promise<void> {
         id: docSchema.docDocs.id,
         title: docSchema.docDocs.title,
         slug: docSchema.docDocs.slug,
+        excerpt: docSchema.docDocs.excerpt,
+        icon: docSchema.docDocs.icon,
         sortOrder: docSchema.docDocs.sortOrder,
         categoryId: docSchema.docDocs.categoryId
       })
@@ -56,7 +58,7 @@ export async function syncHeaderNavigation(): Promise<void> {
       if (!firstSectionByDoc.has(s.docId)) firstSectionByDoc.set(s.docId, s.id)
     }
 
-    interface NavItem { label: string; url: string; icon?: string; order?: number; parentId?: string | null }
+    interface NavItem { label: string; url: string; icon?: string; description?: string; order?: number; parentId?: string | null }
     const items: NavItem[] = []
 
     for (const cat of categories) {
@@ -74,6 +76,8 @@ export async function syncHeaderNavigation(): Promise<void> {
         items.push({
           label: d.title,
           url: `/doc/${d.id}/${first}`,
+          icon: d.icon || undefined,
+          description: d.excerpt || undefined,
           parentId: cat.name
         })
       }
