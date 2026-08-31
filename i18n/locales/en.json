@@ -1,0 +1,77 @@
+{
+  "doc": {
+    "home": {
+      "title": "Docs",
+      "subtitle": "Browse documents organised by category.",
+      "edit": "Edit",
+      "empty": "No documents yet.",
+      "publishedAt": "Published {date}"
+    },
+    "detail": {
+      "title": "Document",
+      "notFound": "Document not found.",
+      "outline": "On this page",
+      "addSection": "Add section",
+      "editSection": "Edit section",
+      "createSection": "New section",
+      "deleteSection": "Delete section",
+      "noSections": "This document has no sections yet.",
+      "emptySection": "This section has no content yet.",
+      "onThisPage": "On this page",
+      "readingTime": "{minutes} min read",
+      "orderSaved": "Section order saved.",
+      "orderFailed": "Failed to save section order.",
+      "prev": "Previous",
+      "next": "Next"
+    },
+    "editor": {
+      "title": "Edit documents",
+      "desc": "Drag categories to reorder; drag documents inside a category to reorder. Use the edit button on a document to move it to another category.",
+      "addCategory": "Add category",
+      "addDoc": "Add document",
+      "editCategory": "Edit category",
+      "editDoc": "Edit document",
+      "noCategories": "No categories yet. Create one to get started.",
+      "saved": "Documents saved. Header navigation updated.",
+      "saveAndSync": "Save & sync header",
+      "loadFailed": "Failed to load documents.",
+      "saveFailed": "Failed to save.",
+      "orderFailed": "Failed to save order."
+    }
+  },
+  "dashboard": {
+    "tables": {
+      "docCategories": "Doc Categories",
+      "docDocs": "Doc Documents",
+      "docSections": "Doc Sections"
+    },
+    "fields": {
+      "docCategories": {
+        "name": "Name",
+        "slug": "Slug",
+        "description": "Description",
+        "icon": "Icon",
+        "sortOrder": "Sort order",
+        "isActive": "Active"
+      },
+      "docDocs": {
+        "title": "Title",
+        "slug": "Slug",
+        "excerpt": "Excerpt",
+        "icon": "Icon",
+        "categoryId": "Category",
+        "sortOrder": "Sort order",
+        "isActive": "Active",
+        "status": "Status",
+        "publishedAt": "Published at"
+      },
+      "docSections": {
+        "docId": "Document",
+        "title": "Title",
+        "content": "Content",
+        "sortOrder": "Sort order",
+        "isActive": "Active"
+      }
+    }
+  }
+}

@@ -1,0 +1,69 @@
+/**
+ * Doc module — database migrations.
+ *
+ * Self-contained idempotent DDL against the shared host connection, mirroring
+ * the nav/blog modules. Every statement is guarded with `IF NOT EXISTS` /
+ * `ADD COLUMN IF NOT EXISTS`, so it can run on every boot as an upgrade path.
+ *
+ * The `pool` comes from the host project (imported via a path into the host's
+ * server/ directory) — the module reuses the host connection, it never opens
+ * its own.
+ */
+import { pool } from '~~/server/database'
+
+const DDL = `
+CREATE TABLE IF NOT EXISTS doc_categories (
+  id          serial PRIMARY KEY,
+  name        varchar(120)  NOT NULL,
+  slug        varchar(160)  NOT NULL UNIQUE,
+  description text,
+  icon        varchar(64),
+  sort_order  integer       NOT NULL DEFAULT 0,
+  is_active   boolean       NOT NULL DEFAULT true,
+  created_at  timestamptz   NOT NULL DEFAULT now(),
+  updated_at  timestamptz   NOT NULL DEFAULT now(),
+  deleted_at  timestamptz
+);
+CREATE INDEX IF NOT EXISTS doc_categories_slug_idx   ON doc_categories (slug);
+CREATE INDEX IF NOT EXISTS doc_categories_active_idx ON doc_categories (is_active);
+
+CREATE TABLE IF NOT EXISTS doc_docs (
+  id           serial PRIMARY KEY,
+  title        varchar(255) NOT NULL,
+  slug         varchar(255) NOT NULL UNIQUE,
+  excerpt      text,
+  icon         varchar(64),
+  category_id  integer      REFERENCES doc_categories(id) ON DELETE SET NULL,
+  sort_order   integer      NOT NULL DEFAULT 0,
+  is_active    boolean      NOT NULL DEFAULT true,
+  status       varchar(32)  NOT NULL DEFAULT 'draft',
+  published_at timestamptz,
+  created_at   timestamptz  NOT NULL DEFAULT now(),
+  updated_at   timestamptz  NOT NULL DEFAULT now(),
+  deleted_at   timestamptz
+);
+CREATE INDEX IF NOT EXISTS doc_docs_slug_idx     ON doc_docs (slug);
+CREATE INDEX IF NOT EXISTS doc_docs_category_idx ON doc_docs (category_id);
+CREATE INDEX IF NOT EXISTS doc_docs_status_idx   ON doc_docs (status);
+
+CREATE TABLE IF NOT EXISTS doc_sections (
+  id         serial PRIMARY KEY,
+  doc_id     integer      NOT NULL REFERENCES doc_docs(id) ON DELETE CASCADE,
+  title      varchar(255) NOT NULL,
+  content    jsonb,
+  sort_order integer      NOT NULL DEFAULT 0,
+  is_active  boolean      NOT NULL DEFAULT true,
+  created_at timestamptz  NOT NULL DEFAULT now(),
+  updated_at timestamptz  NOT NULL DEFAULT now(),
+  deleted_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS doc_sections_doc_idx      ON doc_sections (doc_id);
+CREATE INDEX IF NOT EXISTS doc_sections_doc_sort_idx ON doc_sections (doc_id, sort_order);
+`
+
+/**
+ * Apply the doc schema (idempotent). Safe to call on every server boot.
+ */
+export async function runDocMigrations(): Promise<void> {
+  await pool.query(DDL)
+}

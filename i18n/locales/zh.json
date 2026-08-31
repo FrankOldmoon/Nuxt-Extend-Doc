@@ -1,0 +1,77 @@
+{
+  "doc": {
+    "home": {
+      "title": "文档",
+      "subtitle": "按分类浏览文档。",
+      "edit": "编辑",
+      "empty": "暂无文档。",
+      "publishedAt": "发布于 {date}"
+    },
+    "detail": {
+      "title": "文档",
+      "notFound": "未找到该文档。",
+      "outline": "目录",
+      "addSection": "新增章节",
+      "editSection": "编辑章节",
+      "createSection": "新建章节",
+      "deleteSection": "删除章节",
+      "noSections": "该文档暂无章节。",
+      "emptySection": "该章节暂无内容。",
+      "onThisPage": "本页目录",
+      "readingTime": "约 {minutes} 分钟",
+      "orderSaved": "章节顺序已保存。",
+      "orderFailed": "保存章节顺序失败。",
+      "prev": "上一篇",
+      "next": "下一篇"
+    },
+    "editor": {
+      "title": "编辑文档",
+      "desc": "拖拽分类可调整顺序；在分类内拖拽文档可调整顺序。点击文档的编辑按钮可将其移动到其他分类。",
+      "addCategory": "新增分类",
+      "addDoc": "新增文档",
+      "editCategory": "编辑分类",
+      "editDoc": "编辑文档",
+      "noCategories": "暂无分类，请先创建。",
+      "saved": "文档已保存，header 导航已更新。",
+      "saveAndSync": "保存并同步导航",
+      "loadFailed": "加载文档失败。",
+      "saveFailed": "保存失败。",
+      "orderFailed": "保存顺序失败。"
+    }
+  },
+  "dashboard": {
+    "tables": {
+      "docCategories": "文档分类",
+      "docDocs": "文档",
+      "docSections": "文档章节"
+    },
+    "fields": {
+      "docCategories": {
+        "name": "名称",
+        "slug": "别名",
+        "description": "描述",
+        "icon": "图标",
+        "sortOrder": "排序",
+        "isActive": "启用"
+      },
+      "docDocs": {
+        "title": "标题",
+        "slug": "别名",
+        "excerpt": "摘要",
+        "icon": "图标",
+        "categoryId": "分类",
+        "sortOrder": "排序",
+        "isActive": "启用",
+        "status": "状态",
+        "publishedAt": "发布时间"
+      },
+      "docSections": {
+        "docId": "所属文档",
+        "title": "标题",
+        "content": "内容",
+        "sortOrder": "排序",
+        "isActive": "启用"
+      }
+    }
+  }
+}
