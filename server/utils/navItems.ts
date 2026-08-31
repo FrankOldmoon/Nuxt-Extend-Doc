@@ -42,6 +42,14 @@ export interface NavItem {
 export function buildNavItems(categories: NavCategoryRow[], docs: NavDocRow[], firstSectionByDoc: Map<number, number>): NavItem[] {
   const items: NavItem[] = []
 
+  // Always lead the header menu with a link to the doc home, then the categories.
+  items.push({
+    label: 'Docs',
+    url: '/doc',
+    icon: 'i-lucide-book-open',
+    order: 0
+  })
+
   for (const cat of categories) {
     items.push({
       label: cat.name,

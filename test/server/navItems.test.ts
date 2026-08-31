@@ -19,34 +19,35 @@ const docs: NavDocRow[] = [
 ]
 
 describe('buildNavItems', () => {
-  it('emits a category item for every category', () => {
+  it('leads with a Docs link to /doc before any category', () => {
     const items = buildNavItems(categories, [], new Map())
-    expect(items).toHaveLength(2)
-    expect(items[0]).toEqual({ label: 'Guides', url: '/?category=guides', icon: 'i-lucide-book', order: 10 })
-    expect(items[1]).toEqual({ label: 'Blog', url: '/?category=blog', order: 20, icon: undefined })
+    expect(items).toHaveLength(3)
+    expect(items[0]).toEqual({ label: 'Docs', url: '/doc', icon: 'i-lucide-book-open', order: 0 })
+    expect(items[1]).toEqual({ label: 'Guides', url: '/?category=guides', icon: 'i-lucide-book', order: 10 })
+    expect(items[2]).toEqual({ label: 'Blog', url: '/?category=blog', order: 20, icon: undefined })
   })
 
   it('deep-links each published doc under its category with parentId = category name', () => {
     const first = new Map([[10, 100], [11, 101], [12, 102]])
     const items = buildNavItems(categories, docs, first)
-    expect(items.map(x => x.label)).toEqual(['Guides', 'Getting Started', 'Advanced', 'Blog', 'News'])
-    expect(items[1]).toEqual({
+    expect(items.map(x => x.label)).toEqual(['Docs', 'Guides', 'Getting Started', 'Advanced', 'Blog', 'News'])
+    expect(items[2]).toEqual({
       label: 'Getting Started', url: '/doc/10/100', icon: 'i-lucide-rocket',
       description: 'First steps', parentId: 'Guides'
     })
-    expect(items[3]!.id).toBeUndefined() // categories carry no id
+    expect(items[4]!.id).toBeUndefined() // categories carry no id
   })
 
   it('orders category children by their sortOrder = order * 10', () => {
     const cat: NavCategoryRow[] = [{ id: 5, name: 'X', slug: 'x', icon: null, sortOrder: 3 }]
     const items = buildNavItems(cat, [], new Map())
-    expect(items[0]!.order).toBe(30)
+    expect(items[1]!.order).toBe(30)
   })
 
   it('skips docs that have no first section (not in the map)', () => {
     const first = new Map([[10, 100]]) // doc 11 and 12 have no section
     const items = buildNavItems(categories, docs, first)
-    expect(items.map(x => x.label)).toEqual(['Guides', 'Getting Started', 'Blog'])
+    expect(items.map(x => x.label)).toEqual(['Docs', 'Guides', 'Getting Started', 'Blog'])
   })
 
   it('omits icon/description when they are empty', () => {
@@ -60,7 +61,7 @@ describe('buildNavItems', () => {
   it('falls back to order 0 when sortOrder is falsy', () => {
     const cat: NavCategoryRow[] = [{ id: 5, name: 'X', slug: 'x', icon: null, sortOrder: 0 }]
     const items = buildNavItems(cat, [], new Map())
-    expect(items[0]!.order).toBe(0)
+    expect(items[1]!.order).toBe(0)
   })
 
   it('does not nest a doc under another doc (only under categories)', () => {
@@ -68,6 +69,6 @@ describe('buildNavItems', () => {
     const first = new Map([[20, 200]])
     const items = buildNavItems(categories, docWithDocParent, first)
     // Doc without a matching category is dropped entirely.
-    expect(items.map(x => x.label)).toEqual(['Guides', 'Blog'])
+    expect(items.map(x => x.label)).toEqual(['Docs', 'Guides', 'Blog'])
   })
 })
