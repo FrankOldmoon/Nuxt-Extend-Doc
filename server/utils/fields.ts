@@ -90,6 +90,7 @@ export const docSectionMeta: TableMeta = {
   features: {
     softDelete: true,
     search: ['title'],
-    defaultSort: { field: 'sortOrder', order: 'asc' }
+    defaultSort: { field: 'sortOrder', order: 'asc' },
+    versions: { fields: ['title', 'content'], max: 50 }
   }
 }

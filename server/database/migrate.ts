@@ -62,6 +62,9 @@ CREATE INDEX IF NOT EXISTS doc_sections_doc_idx      ON doc_sections (doc_id);
 -- Upgrade path: nested section outline (parent section id).
 ALTER TABLE doc_sections ADD COLUMN IF NOT EXISTS parent_id integer REFERENCES doc_sections(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS doc_sections_parent_idx   ON doc_sections (parent_id);
+
+-- Upgrade path: version history snapshot column (jsonb array, newest first).
+ALTER TABLE doc_sections ADD COLUMN IF NOT EXISTS versions jsonb NOT NULL DEFAULT '[]';
 `
 
 /**

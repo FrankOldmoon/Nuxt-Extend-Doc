@@ -22,6 +22,8 @@
       "noSections": "This document has no sections yet.",
       "emptySection": "This section has no content yet.",
       "onThisPage": "On this page",
+      "directory": "Sections",
+      "toc": "On this page",
       "noHeadings": "No headings in this section.",
       "saveOutline": "Save outline",
       "readingTime": "{minutes} min read",

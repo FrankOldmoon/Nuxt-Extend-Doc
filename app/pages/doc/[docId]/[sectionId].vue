@@ -41,6 +41,24 @@ function goToSection(id: number) {
   navigateTo(`/doc/${docId.value}/${id}`)
 }
 
+// ---- Mobile drawers (目录 / 本页目录) ----
+// On mobile (< lg) the left outline and right TOC asides are hidden; instead a
+// top row of two buttons opens these drawers. The directory drawer lets the
+// reader jump between sections; the TOC drawer mirrors the inline right column.
+const outlineOpen = ref(false)
+const tocOpen = ref(false)
+const drawerTocRef = ref<InstanceType<typeof DocToc> | null>(null)
+
+function onOutlineOpen(id: number) {
+  outlineOpen.value = false
+  goToSection(id)
+}
+
+// Re-scan the article headings when the TOC drawer opens so it populates.
+watch(tocOpen, (open) => {
+  if (open) drawerTocRef.value?.rescan()
+})
+
 // ---- Tree outline editing (3 levels, via host BaseTreeEditor) ----
 // BaseTreeEditor consumes a flat list carrying `_key` + `depth`. We flatten the
 // nested outline here and rebuild { id, parentId, sortOrder } to persist.
@@ -245,7 +263,27 @@ function firstSectionTarget(): number | null {
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-muted" />
     </div>
 
-    <div v-else-if="page" class="grid grid-cols-1 gap-8 lg:grid-cols-[240px_minmax(0,1fr)_220px]">
+    <div v-else-if="page">
+      <!-- Mobile only: top row with two buttons to open the directory / TOC
+           drawers (the left outline and right TOC asides are hidden < lg). -->
+      <div class="mb-4 flex items-center justify-between gap-3 lg:hidden">
+        <UButton
+          color="neutral"
+          variant="soft"
+          icon="i-lucide-panel-left"
+          :label="t('doc.detail.directory')"
+          @click="outlineOpen = true"
+        />
+        <UButton
+          color="neutral"
+          variant="soft"
+          icon="i-lucide-list"
+          :label="t('doc.detail.toc')"
+          @click="tocOpen = true"
+        />
+      </div>
+
+      <div class="grid grid-cols-1 gap-8 lg:grid-cols-[240px_minmax(0,1fr)_220px]">
       <!-- Left: outline -->
       <aside class="hidden lg:block">
         <div class="sticky top-[calc(var(--ui-header-height,56px)+24px)]">
@@ -375,7 +413,7 @@ function firstSectionTarget(): number | null {
 
         <!-- Section pager (prev / next section within the doc) -->
         <nav v-if="page.prev || page.next" class="mt-6 grid gap-4 border-t border-default pt-6 sm:grid-cols-2">
-          <UButton v-if="page.prev" :to="`/doc/${docId}/${page.prev.id}`" color="neutral" variant="ghost" class="justify-start">
+          <UButton v-if="page.prev" :to="`/doc/${docId}/${page.prev.id}`" color="neutral" variant="soft" class="justify-start">
             <div class="flex items-center gap-2">
               <UIcon name="i-lucide-arrow-left" class="size-4 shrink-0" />
               <div class="min-w-0 text-left">
@@ -384,7 +422,7 @@ function firstSectionTarget(): number | null {
               </div>
             </div>
           </UButton>
-          <UButton v-if="page.next" :to="`/doc/${docId}/${page.next.id}`" color="neutral" variant="ghost" class="justify-end">
+          <UButton v-if="page.next" :to="`/doc/${docId}/${page.next.id}`" color="neutral" variant="soft" class="justify-end" :class="{ 'sm:col-start-2': !page.prev }">
             <div class="flex items-center gap-2">
               <div class="min-w-0 text-right">
                 <div class="text-xs text-dimmed">{{ t('doc.detail.next') }}</div>
@@ -398,19 +436,54 @@ function firstSectionTarget(): number | null {
 
       <!-- Right: TOC -->
       <aside class="hidden lg:block">
-        <DocToc container=".doc-article" :json="section?.content" />
+        <DocToc container=".doc-article" :json="section?.content" :title="section?.title" />
 
         <!-- Section actions: below the TOC -->
         <div v-if="canEdit" class="mt-6 border-t border-default pt-4">
           <p class="mb-3 text-xs text-dimmed">{{ t('doc.detail.readingTime', { minutes: readingTime }) }}</p>
           <div class="flex items-center gap-2">
             <UButton icon="i-lucide-pencil" color="primary" variant="soft" flex-1 :label="t('doc.detail.editSection')" @click="openEdit()" />
-            <BaseConfirmButton icon="i-lucide-trash-2" color="error" variant="soft" flex-1 :label="t('common.delete')"
-              :confirm-text="t('common.confirmDelete')" :loading="deleting" @confirm="removeSection(sectionId)" />
+            <BaseVersionHistoryModal
+              table="docSections"
+              :id="sectionId"
+              variant="button"
+              label="Version"
+              color="warning"
+              button-class="flex-1"
+              @restored="refresh(true)"
+            />
           </div>
         </div>
       </aside>
+      </div>
     </div>
+
+    <!-- Mobile drawers: directory (left) and TOC (right), mirror the desktop asides -->
+    <UDrawer v-model:open="outlineOpen" :title="t('doc.detail.directory')" direction="left">
+      <template #content>
+        <div class="p-4">
+          <p v-if="doc?.title" class="mb-3 text-sm font-semibold text-highlighted">{{ doc.title }}</p>
+          <nav class="space-y-0.5 text-sm" aria-label="Outline">
+            <DocOutlineStatic
+              v-for="node in outline"
+              :key="node.id"
+              :node="node"
+              :depth="0"
+              :current-id="sectionId"
+              @open="onOutlineOpen"
+            />
+          </nav>
+        </div>
+      </template>
+    </UDrawer>
+
+    <UDrawer v-model:open="tocOpen" :title="t('doc.detail.toc')" direction="right">
+      <template #content>
+        <div class="p-4">
+          <DocToc ref="drawerTocRef" container=".doc-article" :json="section?.content" :title="section?.title" />
+        </div>
+      </template>
+    </UDrawer>
 
     <!-- Edit/create section modal (reuses host docSections form) -->
     <DocSectionEditorModal

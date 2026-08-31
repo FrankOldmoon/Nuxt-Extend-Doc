@@ -84,7 +84,10 @@ export const docSections = pgTable('doc_sections',
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-    deletedAt: timestamp('deleted_at', { withTimezone: true })
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    // Version history — array of snapshots (newest first) captured on each
+    // update that touches title/content. See `features.versions` in fields.ts.
+    versions: jsonb('versions').$type<SectionVersion[]>().default([]).notNull()
   },
   (t) => [
     index('doc_sections_doc_idx').on(t.docId),
@@ -99,3 +102,11 @@ export type DocDoc = typeof docDocs.$inferSelect
 export type NewDocDoc = typeof docDocs.$inferInsert
 export type DocSection = typeof docSections.$inferSelect
 export type NewDocSection = typeof docSections.$inferInsert
+
+/** A single historical snapshot stored in `doc_sections.versions` (jsonb). */
+export interface SectionVersion extends Record<PropertyKey, unknown> {
+  /** ISO timestamp of when the snapshot was taken. */
+  savedAt: string
+  title?: string | null
+  content?: Record<string, unknown> | null
+}

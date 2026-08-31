@@ -22,6 +22,8 @@
       "noSections": "该文档暂无章节。",
       "emptySection": "该章节暂无内容。",
       "onThisPage": "本页目录",
+      "directory": "目录",
+      "toc": "本页目录",
       "noHeadings": "本节暂无标题。",
       "saveOutline": "保存目录",
       "readingTime": "约 {minutes} 分钟",

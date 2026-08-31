@@ -13,7 +13,10 @@ const props = withDefaults(defineProps<{
   container?: string
   /** Tiptap JSON document used to precompute headings at SSR time. */
   json?: Record<string, unknown> | null
-}>(), { container: '.doc-article', json: null })
+  /** Section title — always rendered as the page's level-1 heading. Provided
+   *  so the SSR TOC includes it even when the body JSON has no heading nodes. */
+  title?: string | null
+}>(), { container: '.doc-article', json: null, title: null })
 
 const { t } = useI18n()
 
@@ -38,9 +41,15 @@ function extractText(node: any): string {
 }
 
 const dataHeadings = computed<TocHeading[]>(() => {
-  if (!props.json) return []
   const out: TocHeading[] = []
-  extractHeadings(props.json, out)
+  if (props.json) extractHeadings(props.json, out)
+  // The section title is always a level-1 heading in the rendered DOM. Prepend
+  // it for the SSR precompute so the TOC is never empty (and never shows "No
+  // headings") just because the body JSON lacks heading nodes. Skip the prepend
+  // if the body already has a level-1 heading with the same text (no duplicate).
+  if (props.title && !out.some(h => h.level === 1 && h.text === props.title)) {
+    out.unshift({ id: '', text: props.title, level: 1 })
+  }
   return out
 })
 
