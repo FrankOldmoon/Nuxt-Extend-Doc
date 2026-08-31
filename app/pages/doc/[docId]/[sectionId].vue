@@ -255,89 +255,103 @@ function firstSectionTarget(): number | null {
           </div>
 
           <div class="space-y-1">
-            <!-- Editable tree is client-only (vuedraggable); during SSR a
-                 static, clickable outline is shown so the directory renders
-                 immediately. -->
-            <ClientOnly>
-              <template #fallback>
-                <nav class="space-y-0.5 text-sm" aria-label="Outline">
-                  <DocOutlineStatic
-                    v-for="node in outline"
-                    :key="node.id"
-                    :node="node"
-                    :depth="0"
-                    :current-id="sectionId"
-                    @open="goToSection"
-                  />
-                </nav>
-              </template>
-
-              <div v-if="flatTree.length">
-                <BaseTreeEditor
-                  v-model="flatTree"
-                  v-model:collapsed-keys="collapsedKeys"
-                  :max-depth="3"
-                  :get-label="(n: any) => n.label"
-                  :get-depth="(n: any) => n.depth"
-                  class="base-tree-editor"
-                  @add-root="onTreeAddRoot"
-                  @add-sibling="onTreeAddSibling"
-                  @add-child="onTreeAddChild"
-                  @delete="onTreeDelete"
-                >
-                  <template #item="{ item }">
-                    <button
-                      class="flex-1 min-w-0 text-left text-sm truncate rounded px-1 py-0.5 transition-colors"
-                      :class="item.id >= 0 && item.id === sectionId ? 'text-primary font-medium' : 'text-muted hover:text-highlighted'"
-                      :disabled="item.id < 0"
-                      @click="goToSection(item.id)"
-                    >
-                      {{ item.label }}
-                      <span v-if="item.id < 0" class="ml-1 text-xs text-dimmed">(new)</span>
-                    </button>
-                  </template>
-
-                  <!-- Replace the built-in delete with a confirmed soft-delete. -->
-                  <template #actions="{ index, depth }">
-                    <UButton v-if="depth < 2" icon="i-lucide-plus" variant="ghost" size="xs" color="primary" :title="t('doc.detail.addChild')" @click="onTreeAddChild(index)" />
-                    <UButton icon="i-lucide-list-plus" variant="ghost" size="xs" color="primary" :title="t('doc.detail.addSibling')" @click="onTreeAddSibling(index)" />
-                    <BaseConfirmButton
-                      icon="i-lucide-trash-2"
-                      color="error"
-                      variant="ghost"
-                      size="xs"
-                      :title="t('common.delete')"
-                      :confirm-text="t('common.confirmDelete')"
-                      :loading="deleting"
-                      @confirm="removeSection(flatTree[index]?.id)"
+            <template v-if="canEdit">
+              <!-- Editable tree is client-only (vuedraggable); during SSR a
+                   static, clickable outline is shown so the directory renders
+                   immediately. -->
+              <ClientOnly>
+                <template #fallback>
+                  <nav class="space-y-0.5 text-sm" aria-label="Outline">
+                    <DocOutlineStatic
+                      v-for="node in outline"
+                      :key="node.id"
+                      :node="node"
+                      :depth="0"
+                      :current-id="sectionId"
+                      @open="goToSection"
                     />
-                  </template>
-                </BaseTreeEditor>
+                  </nav>
+                </template>
 
-                <div class="mt-2 flex items-center gap-2">
-                  <UButton
-                    size="xs"
-                    icon="i-lucide-plus"
-                    color="neutral"
-                    variant="outline"
-                    flex-1
-                    :label="t('doc.detail.addRoot')"
-                    @click="onTreeAddRoot"
-                  />
-                  <UButton
-                    size="xs"
-                    icon="i-lucide-save"
-                    color="primary"
-                    variant="solid"
-                    flex-1
-                    :loading="reordering"
-                    :label="t('doc.detail.saveOutline')"
-                    @click="onTreeSaved"
-                  />
+                <div v-if="flatTree.length">
+                  <BaseTreeEditor
+                    v-model="flatTree"
+                    v-model:collapsed-keys="collapsedKeys"
+                    :max-depth="3"
+                    :get-label="(n: any) => n.label"
+                    :get-depth="(n: any) => n.depth"
+                    class="base-tree-editor"
+                    @add-root="onTreeAddRoot"
+                    @add-sibling="onTreeAddSibling"
+                    @add-child="onTreeAddChild"
+                    @delete="onTreeDelete"
+                  >
+                    <template #item="{ item }">
+                      <button
+                        class="flex-1 min-w-0 text-left text-sm truncate rounded px-1 py-0.5 transition-colors"
+                        :class="item.id >= 0 && item.id === sectionId ? 'text-primary font-medium' : 'text-muted hover:text-highlighted'"
+                        :disabled="item.id < 0"
+                        @click="goToSection(item.id)"
+                      >
+                        {{ item.label }}
+                        <span v-if="item.id < 0" class="ml-1 text-xs text-dimmed">(new)</span>
+                      </button>
+                    </template>
+
+                    <!-- Replace the built-in delete with a confirmed soft-delete. -->
+                    <template #actions="{ index, depth }">
+                      <UButton v-if="depth < 2" icon="i-lucide-plus" variant="ghost" size="xs" color="primary" :title="t('doc.detail.addChild')" @click="onTreeAddChild(index)" />
+                      <UButton icon="i-lucide-list-plus" variant="ghost" size="xs" color="primary" :title="t('doc.detail.addSibling')" @click="onTreeAddSibling(index)" />
+                      <BaseConfirmButton
+                        icon="i-lucide-trash-2"
+                        color="error"
+                        variant="ghost"
+                        size="xs"
+                        :title="t('common.delete')"
+                        :confirm-text="t('common.confirmDelete')"
+                        :loading="deleting"
+                        @confirm="removeSection(flatTree[index]?.id)"
+                      />
+                    </template>
+                  </BaseTreeEditor>
+
+                  <div class="mt-2 flex items-center gap-2">
+                    <UButton
+                      size="xs"
+                      icon="i-lucide-plus"
+                      color="neutral"
+                      variant="outline"
+                      flex-1
+                      :label="t('doc.detail.addRoot')"
+                      @click="onTreeAddRoot"
+                    />
+                    <UButton
+                      size="xs"
+                      icon="i-lucide-save"
+                      color="primary"
+                      variant="solid"
+                      flex-1
+                      :loading="reordering"
+                      :label="t('doc.detail.saveOutline')"
+                      @click="onTreeSaved"
+                    />
+                  </div>
                 </div>
-              </div>
-              <p v-else ref="blankHint" class="text-sm text-muted">{{ t('doc.detail.noSections') }}</p>
-            </ClientOnly>
+                <p v-else ref="blankHint" class="text-sm text-muted">{{ t('doc.detail.noSections') }}</p>
+              </ClientOnly>
+            </template>
+
+            <!-- Non-editable: always show the plain static outline. -->
+            <nav v-else class="space-y-0.5 text-sm" aria-label="Outline">
+              <DocOutlineStatic
+                v-for="node in outline"
+                :key="node.id"
+                :node="node"
+                :depth="0"
+                :current-id="sectionId"
+                @open="goToSection"
+              />
+            </nav>
           </div>
         </div>
       </aside>
