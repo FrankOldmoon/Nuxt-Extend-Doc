@@ -3,10 +3,11 @@
  * Doc module — public document home page (replaces the host `/`).
  *
  * Renders all active categories, each with its published documents as cards.
- * Top-right (in the header area) is an "Edit" button for roles that may update
- * docs; it opens the drag-and-drop category → document editor. Editing writes
- * back through the generic dashboard API and then re-syncs the host header
- * navigation.
+ * The category → document hierarchy is also exposed in the host GLOBAL header
+ * center via UNavigationMenu (see syncNav.ts). Clicking a card jumps straight
+ * into that document's first section. Top-right is an "Edit" button (roles
+ * with docDocs CRUD) that opens the drag-and-drop category → document editor;
+ * editing re-syncs the host header navigation.
  */
 const { t } = useI18n()
 const toast = useToast()

@@ -13,6 +13,8 @@ const props = defineProps<{
   open: boolean
   item?: Record<string, unknown> | null
   docId?: number | null
+  /** Preset parent section id on create (from the tree editor). */
+  parentId?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -26,11 +28,19 @@ const toast = useToast()
 const meta = ref<TableMetaWithOptions | null>(null)
 const metaLoading = ref(false)
 
+// Only title + content are editable in the doc reader's section form. The
+// `docId` is injected on create (see initCreateForm) but stays hidden.
+const EDITABLE_FIELDS = ['title', 'content']
+
 async function loadMeta() {
   if (meta.value) return
   metaLoading.value = true
   try {
-    meta.value = await cGet<TableMetaWithOptions>('/api/dashboard/meta/docSections')
+    const full = await cGet<TableMetaWithOptions>('/api/dashboard/meta/docSections')
+    meta.value = {
+      ...full,
+      fields: full.fields.filter(f => EDITABLE_FIELDS.includes(f.key))
+    }
   } catch (e) {
     toast.add({ title: (e as any)?.data?.message || t('doc.editor.loadFailed'), color: 'error' })
   } finally {
@@ -86,7 +96,22 @@ async function save() {
     saving.value = true
     errorMsg.value = ''
     fieldErrors.value = {}
-    const payload = { ...form.value }
+    let payload = { ...form.value }
+    // Submit only the editable fields (title/content) plus the hidden docId
+    // on create; never touch docId/sortOrder/isActive on update.
+    if (modalMode.value === 'create') {
+      payload = {
+        docId: props.docId ?? (form.value.docId ?? null),
+        parentId: props.parentId ?? null,
+        title: form.value.title ?? '',
+        content: form.value.content ?? null
+      }
+    } else {
+      payload = {
+        title: form.value.title ?? '',
+        content: form.value.content ?? null
+      }
+    }
     const errs = validateForm(meta.value as any, payload, modalMode.value)
     if (Object.keys(errs).length > 0) {
       fieldErrors.value = errs

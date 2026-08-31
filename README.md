@@ -61,7 +61,7 @@ modules/doc/
 |---|---|
 | `doc_categories` | Top-level navigation groups (name, slug, icon, sortOrder, isActive, soft-delete) |
 | `doc_docs` | Documents belonging to a category (title, slug, excerpt, icon, categoryId, status, soft-delete) |
-| `doc_sections` | Ordered, independently editable content blocks of a document (docId, title, content jsonb, sortOrder, soft-delete) |
+| `doc_sections` | Nested, independently editable pages of a document (docId, parentId, title, content jsonb, sortOrder, soft-delete). Up to 3 levels deep |
 
 `doc_sections.content` stores a **Tiptap JSON document** (jsonb), so it reuses
 the host `BaseRichEditor` (edit) / `BaseUeditorRender` (render) components just
@@ -73,12 +73,14 @@ Each **section is its own page** at `/doc/:docId/:sectionId` (e.g. `/doc/1/1`
 for the first section of the first document). A section page renders a
 three-column layout:
 
-- **Left** — outline of the document's sections; drag to reorder (persisted via
-  the reorder API), click to jump to another section, edit/delete each section.
+- **Left** — nested outline of the document's sections, up to **3 levels deep**.
+  Drag to reorder / nest (persisted via a tree reorder API), collapse/expand,
+  add root/child/sibling sections, click to jump to another section.
 - **Center** — the current section's body only.
 - **Right** — table of contents (h1/h2/h3) for the current section, with
-  scroll-spy.
-- A prev / next pager moves between neighbouring sections of the same document.
+  scroll-spy, plus the section's Edit / Delete actions below the TOC.
+- A prev / next pager moves between neighbouring sections of the same document
+  (DFS pre-order through the tree).
 
 ## Global header navigation
 

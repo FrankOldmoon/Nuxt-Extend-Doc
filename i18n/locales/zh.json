@@ -19,6 +19,7 @@
       "noSections": "该文档暂无章节。",
       "emptySection": "该章节暂无内容。",
       "onThisPage": "本页目录",
+      "saveOutline": "保存目录",
       "readingTime": "约 {minutes} 分钟",
       "orderSaved": "章节顺序已保存。",
       "orderFailed": "保存章节顺序失败。",

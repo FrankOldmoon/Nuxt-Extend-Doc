@@ -13,7 +13,6 @@
  */
 import { useDocSectionPage } from '../../../composables/useDoc'
 import { useUserDocsPermission } from '../../../composables/useUserDocsPermission'
-import draggable from 'vuedraggable'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -42,16 +41,88 @@ function goToSection(id: number) {
   navigateTo(`/doc/${docId.value}/${id}`)
 }
 
+// ---- Tree outline editing (3 levels, via host BaseTreeEditor) ----
+// BaseTreeEditor consumes a flat list carrying `_key` + `depth`. We flatten the
+// nested outline here and rebuild { id, parentId, sortOrder } to persist.
+interface FlatNode { _key: string; id: number; parentId: number | null; label: string; depth: number }
+
+const flatTree = ref<FlatNode[]>([])
+let keyCounter = 0
+function genKey() { return 's-' + (++keyCounter) }
+
+// Nested outline (recursive, DFS with child depth), assign depth.
+function flattenOutline(nodes: ReturnType<typeof outline>[number][], parentId: number | null, depth: number, out: FlatNode[]) {
+  for (const n of nodes) {
+    out.push({ _key: genKey(), id: n.id, parentId, label: n.title, depth })
+    if (n.children?.length) flattenOutline(n.children, n.id, depth + 1, out)
+  }
+  return out
+}
+
+watch(outline, (val) => {
+  keyCounter = 0
+  flatTree.value = flattenOutline(val, null, 0, [])
+}, { immediate: true })
+
+const collapsedKeys = ref(new Set<string>())
+function onTreeAddRoot() {
+  openCreate(null)
+}
+function onTreeAddSibling(index: number) {
+  const node = flatTree.value[index]
+  openCreate(node?.parentId ?? null)
+}
+function onTreeAddChild(index: number) {
+  const node = flatTree.value[index]
+  if (node && node.depth < 2) openCreate(node.id)
+}
+function onTreeDelete(index: number) {
+  const node = flatTree.value[index]
+  if (node) removeSection(node.id)
+}
+
+// Persist the flattened tree as { id, parentId, sortOrder } nodes.
+const reordering = ref(false)
+async function onTreeSaved() {
+  // Rebuild parentId from the current DFS order + depth: track the most recent
+  // node at each depth; a node's parent is the nearest shallower sibling whose
+  // depth is exactly one less.
+  const nodes = flatTree.value.map((n, i) => {
+    let parentId: number | null = null
+    for (let j = i - 1; j >= 0; j--) {
+      if (flatTree.value[j].depth === n.depth - 1) { parentId = flatTree.value[j].id; break }
+      if (flatTree.value[j].depth < n.depth - 1) break
+    }
+    return { id: n.id, parentId, sortOrder: i + 1 }
+  })
+  reordering.value = true
+  try {
+    await cRequest('/api/doc/docs/sections/reorder', {
+      method: 'POST',
+      body: { docId: docId.value, nodes }
+    })
+    toast.add({ title: t('doc.detail.orderSaved'), color: 'success' })
+    await refresh(true)
+  } catch (e) {
+    toast.add({ title: t('doc.detail.orderFailed'), color: 'error' })
+  } finally {
+    reordering.value = false
+  }
+}
+
 // ---- Section edit (reuses the host dashboard docSections form) ----
 const editorOpen = ref(false)
 const editorItem = ref<Record<string, unknown> | null>(null)
+const editorParent = ref<number | null | undefined>(undefined)
 
-function openCreate() {
+function openCreate(parentId?: number | null | undefined) {
   editorItem.value = null
+  editorParent.value = parentId === undefined ? null : parentId
   editorOpen.value = true
 }
 function openEdit(id?: number) {
   editorItem.value = { id: id ?? sectionId.value }
+  editorParent.value = undefined
   editorOpen.value = true
 }
 async function onSaved() {
@@ -74,18 +145,6 @@ async function removeSection(id: number) {
     deleting.value = false
   }
 }
-
-// ---- Outline drag reorder (persist new order) ----
-const reordering = ref(false)
-function onOutlineDragEnd() {
-  const ids = outline.value.map(s => s.id)
-  if (ids.length === 0) return
-  reordering.value = true
-  cRequest('/api/doc/docs/sections/reorder', { method: 'POST', body: { docId: docId.value, ids } })
-    .then(() => toast.add({ title: t('doc.detail.orderSaved'), color: 'success' }))
-    .catch(() => toast.add({ title: t('doc.detail.orderFailed'), color: 'error' }))
-    .finally(async () => { reordering.value = false; await refresh(true) })
-}
 </script>
 
 <template>
@@ -105,31 +164,47 @@ function onOutlineDragEnd() {
           </div>
 
           <div class="space-y-1">
-            <UButton v-if="canEdit" size="xs" icon="i-lucide-plus" color="primary" variant="soft" :label="t('doc.detail.addSection')" class="mb-2" @click="openCreate" />
-            <draggable
-              v-if="outline.length"
-              :list="outline"
-              handle=".outline-drag-handle"
-              item-key="id"
-              class="space-y-1"
-              @end="onOutlineDragEnd"
+            <div v-if="canEdit" class="mb-2 flex items-center gap-2">
+              <UButton size="xs" icon="i-lucide-folder-plus" color="primary" variant="soft" :label="t('doc.detail.addSection')" @click="openCreate(null)" />
+            </div>
+            <BaseTreeEditor
+              v-if="flatTree.length"
+              v-model="flatTree"
+              v-model:collapsed-keys="collapsedKeys"
+              :max-depth="3"
+              :get-label="(n: any) => n.label"
+              :get-depth="(n: any) => n.depth"
+              @add-root="onTreeAddRoot"
+              @add-sibling="onTreeAddSibling"
+              @add-child="onTreeAddChild"
+              @delete="onTreeDelete"
             >
-              <template #item="{ element }">
-                <div
-                  class="group flex cursor-pointer items-center gap-1 rounded-md px-2 py-1.5 text-sm transition-colors"
-                  :class="element.id === sectionId ? 'bg-primary/10 text-primary' : 'text-muted hover:bg-muted/50 hover:text-highlighted'"
-                  @click="goToSection(element.id)"
+              <template #item="{ item, itemKey }">
+                <button
+                  class="flex-1 min-w-0 text-left text-sm truncate rounded px-1 py-0.5 transition-colors"
+                  :class="item.id === sectionId ? 'text-primary font-medium' : 'text-muted hover:text-highlighted'"
+                  @click="goToSection(item.id)"
                 >
-                  <UIcon v-if="canEdit" name="i-lucide-grip-vertical" class="outline-drag-handle size-3.5 shrink-0 cursor-grab text-dimmed" />
-                  <span class="min-w-0 flex-1 truncate">{{ element.title }}</span>
-                  <div v-if="canEdit" class="ml-auto flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
-                    <UButton size="xs" icon="i-lucide-pencil" color="neutral" variant="ghost" @click.stop="openEdit(element.id)" />
-                    <UButton size="xs" icon="i-lucide-trash-2" color="error" variant="ghost" @click.stop="removeSection(element.id)" />
-                  </div>
-                </div>
+                  {{ item.label }}
+                </button>
               </template>
-            </draggable>
-            <p v-else class="text-sm text-muted">{{ t('doc.detail.noSections') }}</p>
+            </BaseTreeEditor>
+            <template v-else>
+              <p v-if="!reordering" class="text-sm text-muted">{{ t('doc.detail.noSections') }}</p>
+            </template>
+
+            <UButton
+              v-if="canEdit && flatTree.length"
+              size="xs"
+              icon="i-lucide-save"
+              color="primary"
+              variant="outline"
+              block
+              :loading="reordering"
+              :label="t('doc.detail.saveOutline')"
+              class="mt-1"
+              @click="onTreeSaved"
+            />
           </div>
         </div>
       </aside>
@@ -150,16 +225,6 @@ function onOutlineDragEnd() {
           <BaseUeditorRender :json="section.content" />
         </div>
         <p v-else class="py-12 text-center text-muted">{{ t('doc.detail.emptySection') }}</p>
-
-        <!-- Bottom-right section actions -->
-        <div v-if="canEdit" class="mt-6 flex items-center gap-2 border-t border-default pt-4">
-          <span class="text-xs text-dimmed">{{ t('doc.detail.readingTime', { minutes: readingTime }) }}</span>
-          <div class="ml-auto flex items-center gap-2">
-            <UButton icon="i-lucide-pencil" color="warning" variant="soft" :label="t('doc.detail.editSection')" @click="openEdit()" />
-            <BaseConfirmButton icon="i-lucide-trash-2" color="error" variant="soft" :label="t('common.delete')"
-              :confirm-text="t('common.confirmDelete')" :loading="deleting" @confirm="removeSection(sectionId)" />
-          </div>
-        </div>
 
         <!-- Section pager (prev / next section within the doc) -->
         <nav v-if="page.prev || page.next" class="mt-6 grid gap-4 border-t border-default pt-6 sm:grid-cols-2">
@@ -187,6 +252,16 @@ function onOutlineDragEnd() {
       <!-- Right: TOC -->
       <aside class="hidden lg:block">
         <DocToc container=".doc-article" />
+
+        <!-- Section actions: below the TOC -->
+        <div v-if="canEdit" class="mt-6 border-t border-default pt-4">
+          <p class="mb-3 text-xs text-dimmed">{{ t('doc.detail.readingTime', { minutes: readingTime }) }}</p>
+          <div class="flex flex-col gap-2">
+            <UButton icon="i-lucide-pencil" color="primary" variant="soft" block :label="t('doc.detail.editSection')" @click="openEdit()" />
+            <BaseConfirmButton icon="i-lucide-trash-2" color="error" variant="soft" block :label="t('common.delete')"
+              :confirm-text="t('common.confirmDelete')" :loading="deleting" @confirm="removeSection(sectionId)" />
+          </div>
+        </div>
       </aside>
     </div>
 
@@ -195,6 +270,7 @@ function onOutlineDragEnd() {
       v-model:open="editorOpen"
       :item="editorItem"
       :doc-id="docId"
+      :parent-id="editorParent ?? null"
       @saved="onSaved"
     />
   </UContainer>

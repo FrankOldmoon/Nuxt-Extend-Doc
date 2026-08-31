@@ -127,10 +127,16 @@ async function ensureMenu(): Promise<void> {
 async function seedDefaults(): Promise<void> {
   try {
     const existing = await db
-      .select({ id: docSchema.docCategories.id })
+      .select({ id: docSchema.docCategories.id, icon: docSchema.docCategories.icon, sortOrder: docSchema.docCategories.sortOrder })
       .from(docSchema.docCategories)
-      .limit(1)
-    if (existing.length > 0) return
+      .limit(50)
+    if (existing.length > 0) {
+      // Backfill: databases created before the `icon` column / ordering existed
+      // may have null icons and shuffled sort orders. Give every category a
+      // stable order + default icon so the header navigation renders properly.
+      await backfillCategories(existing)
+      return
+    }
 
     const [gettingStarted] = await db.insert(docSchema.docCategories)
       .values({ name: 'Getting Started', slug: 'getting-started', description: 'Learn the basics of the Doc module.', icon: 'i-lucide-rocket', sortOrder: 10 })
@@ -185,5 +191,46 @@ async function seedDefaults(): Promise<void> {
     console.log('[doc] seeded sample categories + docs + sections')
   } catch (e) {
     console.warn('[doc] seed failed (ignored):', e)
+  }
+}
+
+/**
+ * Idempotent backfill for databases created before the category `icon` column
+ * / ordering existed. Gives every category a null icon a stable default and re-
+ * assigns evenly-spaced sort orders when any two share the same value. It does
+ * NOT overwrite a user-set icon, and only rewrites sort_order on a tie.
+ */
+const CATEGORY_DEFAULT_ICONS = ['i-lucide-book-open', 'i-lucide-folder', 'i-lucide-compass', 'i-lucide-tag', 'i-lucide-star', 'i-lucide-box']
+
+async function backfillCategories(rows: Array<{ id: number; icon: string | null; sortOrder: number | null }>): Promise<void> {
+  try {
+    let changed = false
+
+    // Backfill null icons (never clobber explicit values).
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].icon == null) {
+        await db.update(docSchema.docCategories)
+          .set({ icon: CATEGORY_DEFAULT_ICONS[i % CATEGORY_DEFAULT_ICONS.length] })
+          .where(eq(docSchema.docCategories.id, rows[i].id))
+        changed = true
+      }
+    }
+
+    // Re-assign even sort orders when there are ties (otherwise left as-is).
+    const orders = rows.map(r => r.sortOrder ?? 0)
+    const hasTie = new Set(orders).size !== orders.length
+    if (hasTie) {
+      const sorted = [...rows].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id)
+      for (let i = 0; i < sorted.length; i++) {
+        await db.update(docSchema.docCategories)
+          .set({ sortOrder: (i + 1) * 10 })
+          .where(eq(docSchema.docCategories.id, sorted[i].id))
+      }
+      changed = true
+    }
+
+    if (changed) console.log('[doc] backfilled category icons / ordering')
+  } catch (e) {
+    console.warn('[doc] category backfill failed (ignored):', e)
   }
 }

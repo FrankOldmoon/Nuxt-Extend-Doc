@@ -316,13 +316,13 @@ async function syncNavigation() {
       <UForm class="space-y-4 p-4">
         <h3 class="text-lg font-medium text-highlighted">{{ t('doc.editor.editCategory') }}</h3>
         <UFormField :label="t('dashboard.fields.docCategories.name')" required>
-          <UInput v-model="categoryForm.name" />
+          <UInput v-model="categoryForm.name" class="w-full" />
         </UFormField>
         <UFormField :label="t('dashboard.fields.docCategories.slug')">
-          <UInput v-model="categoryForm.slug" />
+          <UInput v-model="categoryForm.slug" class="w-full" />
         </UFormField>
         <UFormField :label="t('dashboard.fields.docCategories.icon')">
-          <BaseIconPicker v-model="categoryForm.icon" />
+          <BaseIconPicker v-model="categoryForm.icon" class="w-full" />
         </UFormField>
         <div class="flex justify-end gap-2">
           <UButton color="neutral" variant="ghost" :label="t('common.cancel')" @click="categoryModal = false" />
@@ -338,16 +338,16 @@ async function syncNavigation() {
       <UForm class="space-y-4 p-4">
         <h3 class="text-lg font-medium text-highlighted">{{ t('doc.editor.editDoc') }}</h3>
         <UFormField :label="t('dashboard.fields.docDocs.title')" required>
-          <UInput v-model="docForm.title" />
+          <UInput v-model="docForm.title" class="w-full" />
         </UFormField>
         <UFormField :label="t('dashboard.fields.docDocs.slug')">
-          <UInput v-model="docForm.slug" />
+          <UInput v-model="docForm.slug" class="w-full" />
         </UFormField>
         <UFormField :label="t('dashboard.fields.docDocs.excerpt')">
-          <UTextarea v-model="docForm.excerpt" />
+          <UTextarea v-model="docForm.excerpt" class="w-full" />
         </UFormField>
         <UFormField :label="t('dashboard.fields.docDocs.categoryId')">
-          <USelect v-model="docForm.categoryId" :options="categories.map(c => ({ label: c.name, value: c.id }))" />
+          <USelect v-model="docForm.categoryId" :items="categories.map(c => ({ label: c.name, value: c.id }))" class="w-full" />
         </UFormField>
         <div class="flex justify-end gap-2">
           <UButton color="neutral" variant="ghost" :label="t('common.cancel')" @click="docModal = false" />

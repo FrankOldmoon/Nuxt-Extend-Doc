@@ -14,7 +14,12 @@ const { t } = useI18n()
 
 function target(doc: DocDocView) {
   if (doc.firstSectionId != null) return `/doc/${doc.id}/${doc.firstSectionId}`
-  return undefined
+  return null
+}
+
+function open(doc: DocDocView) {
+  const to = target(doc)
+  if (to) navigateTo(to)
 }
 </script>
 
@@ -22,8 +27,7 @@ function target(doc: DocDocView) {
   <UCard
     as="article"
     class="group flex cursor-pointer flex-col transition hover:shadow-lg"
-    :to="target(doc) || undefined"
-    :disabled="!target(doc)"
+    @click="open(doc)"
   >
     <div class="flex items-start gap-3">
       <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">

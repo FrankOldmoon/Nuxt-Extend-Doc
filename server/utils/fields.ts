@@ -79,6 +79,7 @@ export const docSectionMeta: TableMeta = {
   fields: [
     { key: 'id', label: 'ID', type: 'number', nullable: false, showInForm: false, showInTable: true, showInDetail: true, editable: false },
     { key: 'docId', label: 'Document', type: 'relation', nullable: false, showInForm: true, showInTable: true, showInDetail: true, editable: true, relation: { table: 'docDocs', labelKey: 'title', valueKey: 'id', creatable: true, slugField: 'slug' } },
+    { key: 'parentId', label: 'Parent section', type: 'relation', nullable: true, showInForm: true, showInTable: false, showInDetail: true, editable: true, relation: { table: 'docSections', labelKey: 'title', valueKey: 'id', creatable: true, slugField: 'title' } },
     { key: 'title', label: 'Title', type: 'text', nullable: false, showInForm: true, showInTable: true, showInDetail: true, editable: true, validation: { required: true, maxLength: 255 } },
     { key: 'content', label: 'Content', type: 'richEditor', nullable: true, showInForm: true, showInTable: false, showInDetail: true, editable: true, widthClass: 'w-48' },
     { key: 'sortOrder', label: 'Sort order', type: 'number', nullable: false, showInForm: true, showInTable: true, showInDetail: true, editable: true },

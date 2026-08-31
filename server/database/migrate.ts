@@ -49,6 +49,7 @@ CREATE INDEX IF NOT EXISTS doc_docs_status_idx   ON doc_docs (status);
 CREATE TABLE IF NOT EXISTS doc_sections (
   id         serial PRIMARY KEY,
   doc_id     integer      NOT NULL REFERENCES doc_docs(id) ON DELETE CASCADE,
+  parent_id  integer      REFERENCES doc_sections(id) ON DELETE SET NULL,
   title      varchar(255) NOT NULL,
   content    jsonb,
   sort_order integer      NOT NULL DEFAULT 0,
@@ -58,7 +59,9 @@ CREATE TABLE IF NOT EXISTS doc_sections (
   deleted_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS doc_sections_doc_idx      ON doc_sections (doc_id);
-CREATE INDEX IF NOT EXISTS doc_sections_doc_sort_idx ON doc_sections (doc_id, sort_order);
+-- Upgrade path: nested section outline (parent section id).
+ALTER TABLE doc_sections ADD COLUMN IF NOT EXISTS parent_id integer REFERENCES doc_sections(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS doc_sections_parent_idx   ON doc_sections (parent_id);
 `
 
 /**

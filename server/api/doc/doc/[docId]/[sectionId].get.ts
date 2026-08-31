@@ -20,6 +20,12 @@ import { docCategories, docDocs, docSections } from '../../../../database/schema
 export interface DocSectionOutline {
   id: number
   title: string
+  /** Children nested up to 3 levels (child sections). */
+  children?: DocSectionOutline[]
+}
+
+interface OutlineNode extends DocSectionOutline {
+  parentId: number | null
 }
 
 export interface DocSectionPage {
@@ -35,6 +41,7 @@ export interface DocSectionPage {
     title: string
     content: Record<string, unknown> | null
   }
+  /** Nested outline (up to 3 levels) of active sections in this doc. */
   sections: DocSectionOutline[]
   prev: { id: number, title: string } | null
   next: { id: number, title: string } | null
@@ -83,14 +90,54 @@ export default defineEventHandler(async (event): Promise<DocSectionPage> => {
 
   // Ordered outline of all active sections in this doc.
   const allSections = await db
-    .select({ id: docSections.id, title: docSections.title, sortOrder: docSections.sortOrder })
+    .select({ id: docSections.id, title: docSections.title, parentId: docSections.parentId, sortOrder: docSections.sortOrder })
     .from(docSections)
     .where(and(eq(docSections.docId, doc.id), eq(docSections.isActive, true), isNull(docSections.deletedAt)))
     .orderBy(asc(docSections.sortOrder), asc(docSections.id))
 
-  const idx = allSections.findIndex(s => s.id === section.id)
-  const prev = idx > 0 ? allSections[idx - 1] : null
-  const next = idx >= 0 && idx < allSections.length - 1 ? allSections[idx + 1] : null
+  // Build the nested outline (up to 3 levels) from the flat list.
+  const buildOutline = (): OutlineNode[] => {
+    const byId = new Map<number, OutlineNode>()
+    for (const s of allSections) byId.set(s.id, { id: s.id, title: s.title, parentId: s.parentId, children: [] })
+
+    // Only allow a parent to nest when it would stay within 3 levels.
+    const roots: OutlineNode[] = []
+    for (const node of byId.values()) {
+      if (node.parentId == null) {
+        roots.push(node)
+        continue
+      }
+      const parent = byId.get(node.parentId)
+      if (!parent) { roots.push(node); continue }
+      // depth of parent must be < 2 (0-based) to allow nesting at level 2.
+      let depth = 0
+      let cur: OutlineNode | undefined = parent
+      while (cur?.parentId != null) { depth++; cur = byId.get(cur.parentId) }
+      if (depth < 2) parent.children!.push(node)
+      else roots.push(node)
+    }
+    return roots
+  }
+
+  const outline = buildOutline()
+
+  // Strip the transient parentId from the response so callers only see the
+  // nested children structure.
+  const stripTree = (nodes: OutlineNode[]): DocSectionOutline[] =>
+    nodes.map(({ parentId, ...rest }) => ({
+      ...rest,
+      children: rest.children?.length ? stripTree(rest.children) : undefined
+    }))
+  const outlineView = stripTree(outline)
+
+  // DFS pre-order → neighbors for prev/next pager.
+  const ordered: OutlineNode[] = []
+  const walk = (nodes: OutlineNode[]) => { for (const n of nodes) { ordered.push(n); if (n.children?.length) walk(n.children) } }
+  walk(outline)
+
+  const idx = ordered.findIndex(n => n.id === section.id)
+  const prev = idx > 0 ? ordered[idx - 1] : null
+  const next = idx >= 0 && idx < ordered.length - 1 ? ordered[idx + 1] : null
 
   return {
     doc: {
@@ -101,7 +148,7 @@ export default defineEventHandler(async (event): Promise<DocSectionPage> => {
       category: doc.categoryId ? { id: doc.categoryId, name: doc.categoryName ?? '', slug: doc.categorySlug ?? '' } : null
     },
     section: { id: section.id, title: section.title, content: section.content },
-    sections: allSections.map(({ sortOrder, ...rest }) => rest),
+    sections: outlineView,
     prev: prev ? { id: prev.id, title: prev.title } : null,
     next: next ? { id: next.id, title: next.title } : null
   }
