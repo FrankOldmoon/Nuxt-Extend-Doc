@@ -1,0 +1,92 @@
+{
+  "doc": {
+    "home": {
+      "title": "文檔",
+      "subtitle": "按分類瀏覽文檔。",
+      "edit": "編輯",
+      "empty": "暫無文檔。",
+      "sections": "{n} 個章節",
+      "openFailed": "無法打開文檔。",
+      "publishedAt": "發布於 {date}"
+    },
+    "detail": {
+      "title": "文檔",
+      "notFound": "未找到該文檔。",
+      "outline": "目錄",
+      "addRoot": "新增頂層",
+      "addChild": "新增子項",
+      "addSibling": "新增同級",
+      "editSection": "編輯章節",
+      "createSection": "新建章節",
+      "deleteSection": "刪除章節",
+      "noSections": "該文檔暫無章節。",
+      "emptySection": "該章節暫無內容。",
+      "onThisPage": "本頁目錄",
+      "directory": "目錄",
+      "toc": "本頁目錄",
+      "noHeadings": "本節暫無標題。",
+      "saveOutline": "保存目錄",
+      "readingTime": "約 {minutes} 分鐘",
+      "orderSaved": "章節順序已保存。",
+      "orderFailed": "保存章節順序失敗。",
+      "access": "訪客權限",
+      "accessHint": "開啟後，免登錄用戶可閱讀本章節。",
+      "privateNotice": "本節未開放，請登錄後查看。",
+      "publicOn": "本章節已對免登錄用戶開放。",
+      "publicOff": "本章節已設為私密。",
+      "publicFailed": "更新訪問權限失敗。",
+      "prev": "上一篇",
+      "next": "下一篇"
+    },
+    "editor": {
+      "title": "編輯文檔",
+      "desc": "拖拽分類可調整順序；在分類內拖拽文檔可調整順序。點擊文檔的編輯按鈕可將其移動到其他分類。",
+      "addCategory": "新增分類",
+      "addDoc": "新增文檔",
+      "editCategory": "編輯分類",
+      "editDoc": "編輯文檔",
+      "noCategories": "暫無分類，請先創建。",
+      "saved": "文檔已保存，header 導航已更新。",
+      "saveAndSync": "保存並同步導航",
+      "loadFailed": "加載文檔失敗。",
+      "saveFailed": "保存失敗。",
+      "orderFailed": "保存順序失敗。"
+    }
+  },
+  "dashboard": {
+    "tables": {
+      "docCategories": "文檔分類",
+      "docDocs": "文檔",
+      "docSections": "文檔章節"
+    },
+    "fields": {
+      "docCategories": {
+        "name": "名稱",
+        "slug": "別名",
+        "description": "描述",
+        "icon": "圖標",
+        "sortOrder": "排序",
+        "isActive": "啟用"
+      },
+      "docDocs": {
+        "title": "標題",
+        "slug": "別名",
+        "excerpt": "摘要",
+        "icon": "圖標",
+        "categoryId": "分類",
+        "sortOrder": "排序",
+        "isActive": "啟用",
+        "status": "狀態",
+        "publishedAt": "發布時間"
+      },
+      "docSections": {
+        "docId": "所屬文檔",
+        "title": "標題",
+        "content": "內容",
+        "sortOrder": "排序",
+        "isActive": "啟用",
+        "isPublic": "公開"
+      }
+    }
+  }
+}
