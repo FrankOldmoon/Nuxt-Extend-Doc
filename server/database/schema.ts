@@ -82,6 +82,9 @@ export const docSections = pgTable('doc_sections',
     content: jsonb('content').$type<Record<string, unknown> | null>(),
     sortOrder: integer('sort_order').notNull().default(0),
     isActive: boolean('is_active').notNull().default(true),
+    // Whether this section is readable by anonymous (non-logged-in) visitors.
+    // When false, the section body is withheld from the API for non-editors.
+    isPublic: boolean('is_public').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),

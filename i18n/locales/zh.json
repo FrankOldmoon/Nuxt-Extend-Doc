@@ -29,6 +29,12 @@
       "readingTime": "约 {minutes} 分钟",
       "orderSaved": "章节顺序已保存。",
       "orderFailed": "保存章节顺序失败。",
+      "access": "访客权限",
+      "accessHint": "开启后，免登录用户可阅读本章节。",
+      "privateNotice": "本节未开放，请登录后查看。",
+      "publicOn": "本章节已对免登录用户开放。",
+      "publicOff": "本章节已设为私密。",
+      "publicFailed": "更新访问权限失败。",
       "prev": "上一篇",
       "next": "下一篇"
     },
@@ -78,7 +84,8 @@
         "title": "标题",
         "content": "内容",
         "sortOrder": "排序",
-        "isActive": "启用"
+        "isActive": "启用",
+        "isPublic": "公开"
       }
     }
   }

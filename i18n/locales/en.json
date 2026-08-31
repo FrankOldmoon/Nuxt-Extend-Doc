@@ -29,6 +29,12 @@
       "readingTime": "{minutes} min read",
       "orderSaved": "Section order saved.",
       "orderFailed": "Failed to save section order.",
+      "access": "Visitor access",
+      "accessHint": "When enabled, anonymous users can read this section.",
+      "privateNotice": "This section is not open to anonymous users.",
+      "publicOn": "This section is now open to anonymous users.",
+      "publicOff": "This section is now private.",
+      "publicFailed": "Failed to update access.",
       "prev": "Previous",
       "next": "Next"
     },
@@ -78,7 +84,8 @@
         "title": "Title",
         "content": "Content",
         "sortOrder": "Sort order",
-        "isActive": "Active"
+        "isActive": "Active",
+        "isPublic": "Public"
       }
     }
   }

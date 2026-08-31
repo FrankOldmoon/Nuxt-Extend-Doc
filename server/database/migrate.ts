@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS doc_sections (
   content    jsonb,
   sort_order integer      NOT NULL DEFAULT 0,
   is_active  boolean      NOT NULL DEFAULT true,
+  is_public  boolean      NOT NULL DEFAULT true,
   created_at timestamptz  NOT NULL DEFAULT now(),
   updated_at timestamptz  NOT NULL DEFAULT now(),
   deleted_at timestamptz
@@ -65,6 +66,9 @@ CREATE INDEX IF NOT EXISTS doc_sections_parent_idx   ON doc_sections (parent_id)
 
 -- Upgrade path: version history snapshot column (jsonb array, newest first).
 ALTER TABLE doc_sections ADD COLUMN IF NOT EXISTS versions jsonb NOT NULL DEFAULT '[]';
+
+-- Upgrade path: per-section public/anonymous readability switch.
+ALTER TABLE doc_sections ADD COLUMN IF NOT EXISTS is_public boolean NOT NULL DEFAULT true;
 `
 
 /**

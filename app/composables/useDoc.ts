@@ -4,12 +4,22 @@
  */
 import type { DocCategoryGroup } from '../server/api/doc/groups.get'
 import type { DocSectionPage } from '../server/api/doc/doc/[docId]/[sectionId].get'
+import type { DocOutline } from '../server/api/doc/doc/[docId].get'
 
-export type { DocCategoryGroup, DocSectionPage }
+export type { DocCategoryGroup, DocSectionPage, DocOutline }
 
 /** SSR-fetch the category groups (categories + their published docs) for the home page. */
 export function useDocGroups() {
   return useAsyncData<DocCategoryGroup[]>('doc:groups', () => $fetch<DocCategoryGroup[]>('/api/doc/groups'), { default: () => [] })
+}
+
+/** SSR-fetch a single document's outline (doc + nested sections) for the persistent doc-section layout. */
+export function useDocOutline(docId: () => number) {
+  return useAsyncData<DocOutline>(
+    `doc:outline-${docId()}`,
+    () => $fetch<DocOutline>(`/api/doc/doc/${docId()}`),
+    { default: () => ({ doc: null, sections: [] }) }
+  )
 }
 
 /** SSR-fetch a single document section page at /doc/:docId/:sectionId. */

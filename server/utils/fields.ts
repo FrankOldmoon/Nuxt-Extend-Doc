@@ -84,6 +84,7 @@ export const docSectionMeta: TableMeta = {
     { key: 'content', label: 'Content', type: 'richEditor', nullable: true, showInForm: true, showInTable: false, showInDetail: true, editable: true, widthClass: 'w-48' },
     { key: 'sortOrder', label: 'Sort order', type: 'number', nullable: false, showInForm: true, showInTable: true, showInDetail: true, editable: true },
     { key: 'isActive', label: 'Active', type: 'boolean', nullable: false, showInForm: true, showInTable: true, showInDetail: true, editable: true },
+    { key: 'isPublic', label: 'Public', type: 'boolean', nullable: false, showInForm: true, showInTable: true, showInDetail: true, editable: true, helpText: 'Readable by anonymous (non-logged-in) visitors.' },
     { key: 'createdAt', label: 'Created at', type: 'datetime', nullable: false, showInForm: false, showInTable: true, showInDetail: true, editable: false },
     { key: 'updatedAt', label: 'Updated at', type: 'datetime', nullable: false, showInForm: false, showInTable: false, showInDetail: true, editable: false }
   ],

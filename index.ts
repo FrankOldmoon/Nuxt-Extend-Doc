@@ -12,16 +12,9 @@ export default defineNuxtModule({
     const moduleDir = resolver.resolve(".");
 
     nuxt.hook("pages:extend", (pages) => {
-      // Remove the host's home page route, replace with doc home page.
-      for (let i = pages.length - 1; i >= 0; i--) {
-        if (pages[i].path === "/") {
-          pages.splice(i, 1);
-        }
-      }
-
       pages.unshift({
         name: "doc-home",
-        path: "/",
+        path: "/doc",
         file: join(moduleDir, "app/pages/index.vue"),
       });
     });

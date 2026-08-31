@@ -1,124 +1,165 @@
-# Doc module — decoupled documentation layer
+# Doc Module — 多文档模块
 
-This folder is an **independent Nuxt layer** that mounts onto the host admin
-project via `extends.local.txt`. It overrides the public home page (`/`) with a
-multi-document documentation site and registers three `doc_*` tables into the
-generic dashboard CRUD.
+An **independent, decoupled Nuxt layer** that mounts onto the host admin project.
+A multi-document documentation site: categories → documents → up-to-3-level
+sections, with drag-and-drop editing, global header navigation sync and three
+`doc_*` tables registered into the host's generic dashboard CRUD.
 
-## How it is mounted
+> 独立解耦的 Nuxt layer，挂载到主管理项目上，提供「分类 → 文档 → 三级章节」的多文档站点，并把 `doc_categories / doc_docs / doc_sections` 三张表接入主项目通用 CRUD。
 
-The host project reads `extends.local.txt` (gitignored) via `readLocalExtends()`:
+---
 
-```
-./modules/doc
-```
+## 如何运行 / Running the module
 
-Enable the layer by setting `DOC_ENABLED=true` in the host `.env` (the module's
-`index.ts` skips home-page replacement unless this flag is set):
+> **关键：本模块不是独立应用，没有自己的 `package.json`，不能单独 `pnpm dev`。它只能依赖并挂载在主项目（host）里，通过主项目的 dev/build 一起运行。**
+> **IMPORTANT: This is NOT a standalone app. It has no `package.json` of its own and cannot be run with `pnpm dev` on its own — it mounts into the host admin project and runs together with it.**
 
-```
-DOC_ENABLED=true
-```
+运行分五步，全部在主项目仓库内完成：
 
-## Directory anatomy
+1. **先把主项目跑起来（前置依赖 / prerequisite first）.**
+   按主项目 README 初始化并启动，保证它可用：
+
+   ```bash
+   cd <host>/Nuxt-Admin
+   pnpm install
+   cp .env.example .env          # 至少设置 DATABASE_URL 与 SESSION_SECRET
+   pnpm db:migrate
+   pnpm dev                       # 主项目先跑通
+   ```
+
+2. **把本模块克隆到主项目 `modules/`（一次性）.**
+
+   ```bash
+   cp -r <this-repo>/* <host>/modules/doc/      # 或 git clone <repo> modules/doc
+   ```
+
+3. **在主项目 `.env` 打开开关** — 主项目 `nuxt.config.ts` 会自动扫描 `modules/`，挂载任何设置了 `DOC_ENABLED=true` 的目录（无需 `extends.local.txt`）：
+
+   ```
+   DOC_ENABLED=true
+   ```
+
+4. **用主项目启动**, 访问 `/doc`：
+
+   ```bash
+   pnpm dev    # 然后再开 http://localhost:3000/doc
+   ```
+
+启动时模块会自动：注册 Drizzle schema → 幂等迁移建表 → 注册 3 张表进通用 CRUD 与侧边菜单 → 空表灌入示例分类/文档/章节 → 重建主项目全局头部导航。
+
+---
+
+## 挂载机制 / How it is mounted
+
+- 主项目 `nuxt.config.ts` 自动扫描 `modules/` 目录并挂载所有设置了 `<NAME>_ENABLED=true` 的文件夹（也兼容 `extends.local.txt` / `EXTENDS_MODULES`，三者去重合并）。
+- 本模块的入口 `index.ts` 通过 `pages:extend` 在 **`/doc`** 注入一个**文档首页**（并不会替换主项目根首页 `/`，与 nav 模块可共存）。
+- 未设置 `DOC_ENABLED=true` 时，模块 `index.ts` 直接 return，不注入任何内容。
+
+---
+
+## 目录结构 / Directory anatomy
 
 ```
 modules/doc/
-├── index.ts                      # Module entry: replaces host `/` via pages:extend
-├── nuxt.config.ts                # Declares this layer's own i18n locale files
-├── i18n/locales/{en,zh}.json     # Module i18n (dashboard tables/fields + doc UI keys)
+├── index.ts                      # 模块入口：DOC_ENABLED 开关 + pages:extend 注入 /doc 首页
+├── nuxt.config.ts                # 声明本 layer 自己的 i18n locale 文件
+├── i18n/locales/{en,zh}.json     # 模块 i18n（dashboard tables/fields + doc UI 文案）
 ├── app/
+│   ├── layouts/
+│   │   └── doc-section.vue       # 持久化章节布局：左侧目录只按 docId 取一次，切章节不闪烁
 │   ├── pages/
-│   │   ├── index.vue             # Overrides the host root `/` → doc home (cards)
-│   │   └── doc/[docId]/[sectionId].vue # Section reader page (one section per URL)
+│   │   ├── index.vue             # 文档首页（分类 → 文档卡片）
+│   │   └── doc/[docId]/[sectionId].vue # 章节阅读页（正文 + 右侧 TOC + 分页，经 doc-section 布局渲染）
 │   ├── components/doc/
-│   │   ├── DocCard.vue           # Single document card on the home grid
-│   │   ├── DocCategoryDocEditor.vue # Drag-and-drop category → document editor
-│   │   ├── DocSectionEditorModal.vue# Create/edit a section (host generic form)
-│   │   └── DocToc.vue            # Right-hand TOC with scroll-spy
+│   │   ├── DocCard.vue                  # 首页单文档卡片
+│   │   ├── DocCategoryDocEditor.vue     # 拖拽式「分类 → 文档」编辑器
+│   │   ├── DocSectionEditorModal.vue    # 新建/编辑章节（复用主项目通用表单）
+│   │   ├── DocOutlineStatic.vue         # 左侧静态/可折叠章节目录
+│   │   └── DocToc.vue                   # 右侧 TOC + scroll-spy
 │   └── composables/
-│       ├── useDoc.ts             # SSR data fetching helpers
-│       └── useUserDocsPermission.ts # docs CRUD permission helper
+│       ├── useDoc.ts              # SSR 数据获取辅助（outline / section 分离取数，纯函数含单测）
+│       └── useUserDocsPermission.ts # 文档 CRUD 权限辅助
 ├── server/
 │   ├── database/
-│   │   ├── schema.ts             # Drizzle tables: doc_categories, doc_docs, doc_sections
-│   │   └── migrate.ts            # Idempotent DDL (doc_ prefix, IF NOT EXISTS)
+│   │   ├── schema.ts             # Drizzle 三表定义（doc_sections 含 is_public / versions）
+│   │   └── migrate.ts            # 幂等 DDL（doc_ 前缀，IF NOT EXISTS）
 │   ├── api/doc/
-│   │   ├── groups.get.ts         # Active categories → published documents (with first section)
-│   │   ├── doc/[docId]/[sectionId].get.ts # Section page (doc + section + outline + prev/next)
-│   │   ├── docs/sections/reorder.post.ts # Persist section drag order
-│   │   └── sync-nav.post.ts      # Regenerate the host header navigation
+│   │   ├── groups.get.ts         # 活跃分类 → 已发布文档（含首个章节）
+│   │   ├── doc/[docId].get.ts    # 文档大纲（doc + 章节树）——供布局目录一次性取数
+│   │   ├── doc/[docId]/[sectionId].get.ts # 章节页（doc + section + 目录 + 前后篇；私有章节对非编辑者不下发正文）
+│   │   ├── docs/[docId]/ensure-first-section.post.ts # 无章节时补齐首个章节
+│   │   ├── docs/sections/reorder.post.ts  # 持久化章节拖拽排序
+│   │   └── sync-nav.post.ts      # 重建主项目头部导航
 │   ├── utils/
-│   │   ├── fields.ts             # TableMeta for the host generic dashboard CRUD
-│   │   └── syncNav.ts            # Rebuilds `site.navigation` from the doc tree
-│   └── plugins/doc.ts            # Startup: register schema+tables, migrate, seed, sync nav
+│   │   ├── fields.ts             # 三张表的 TableMeta
+│   │   ├── outline.ts            # 共享：章节树构建 / strip / DFS 前置顺序（prev-next）
+│   │   └── syncNav.ts            # 由文档树重建 site.navigation
+│   └── plugins/doc.ts            # 启动：注册 schema/表、迁移、种子、同步导航
 └── README.md
 ```
 
-## Tables (prefix `doc_`)
+---
 
-| Table | Description |
+## 数据表 / Tables (prefix `doc_`)
+
+| Table | 说明 / Description |
 |---|---|
-| `doc_categories` | Top-level navigation groups (name, slug, icon, sortOrder, isActive, soft-delete) |
-| `doc_docs` | Documents belonging to a category (title, slug, excerpt, icon, categoryId, status, soft-delete) |
-| `doc_sections` | Nested, independently editable pages of a document (docId, parentId, title, content jsonb, sortOrder, soft-delete). Up to 3 levels deep |
+| `doc_categories` | 顶级导航分组（name、slug、icon、sortOrder、isActive、软删除） |
+| `doc_docs` | 归属某分类的文档（title、slug、excerpt、icon、categoryId、status、软删除） |
+| `doc_sections` | 文档的独立可编辑章节，最多 3 层（docId、parentId、title、content jsonb、sortOrder、isActive、isPublic、versions、软删除） |
 
-`doc_sections.content` stores a **Tiptap JSON document** (jsonb), so it reuses
-the host `BaseRichEditor` (edit) / `BaseUeditorRender` (render) components just
-like blog posts.
+`doc_sections.content` 存的是 **Tiptap JSON**（jsonb），与博客一样复用主项目的 `BaseRichEditor`（编辑）/ `BaseUeditorRender`（渲染）。`versions` 为历史版本快照（最多 50 份，更新 title/content 前自动快照）。
 
-## Document reader (Nuxt Content-style)
+---
 
-Each **section is its own page** at `/doc/:docId/:sectionId` (e.g. `/doc/1/1`
-for the first section of the first document). A section page renders a
-three-column layout:
+## 文档阅读器 / Document reader
 
-- **Left** — nested outline of the document's sections, up to **3 levels deep**.
-  Drag to reorder / nest (persisted via a tree reorder API), collapse/expand,
-  add root/child/sibling sections, click to jump to another section.
-- **Center** — the current section's body only.
-- **Right** — table of contents (h1/h2/h3) for the current section, with
-  scroll-spy, plus the section's Edit / Delete actions below the TOC.
-- A prev / next pager moves between neighbouring sections of the same document
-  (DFS pre-order through the tree).
+每个 **章节是独立页面**：`/doc/:docId/:sectionId`（例如 `/doc/1/1` 即第一篇文档的第一个章节是文档首页的落地页）。章节页由持久化布局 `doc-section` 承载三栏结构：
 
-## Global header navigation
+- **左**（布局持有一份，只按 `docId` 取数一次）— 本文档章节的嵌套目录（最多 3 层）。拖拽重排 / 嵌套、折叠展开、新增根/子/兄弟章节、点击跳转。**在同一个文档内切换章节时，左侧目录不会重取、不会闪烁。**
+- **中** — 当前章节正文 + 上一章/下一章分页（按树的 DFS 先序）。
+- **右** — 当前章节的目录（h1/h2/h3）+ scroll-spy，TOC 下方是本章节的编辑、「Version」历史版本按钮。
 
-The module replaces the **host global header** navigation (without editing host
-components). On boot and after any edit it rebuilds the host's `site.navigation`
-config value from the active doc hierarchy: each category becomes a top-level
-header item and its published documents become nested children. The host
-`AppHeader` reads this config, so the doc navigation appears globally.
+### 章节访问控制（免登录开关）
 
-- Clicking a header document navigates to `/doc/<docId>/<firstSectionId>`.
-- Clicking a header category navigates to `/ ?category=<slug>` (filtering the
-  home cards to that category).
+每个章节有 `isPublic`（默认公开）。编辑者可在正文上方的「访客权限」开关切换：
 
-## Editing documents
+- **公开** — 免登录用户可直接阅读正文。
+- **私有** — 后端**不向非编辑者发送正文**（`content: null` + `isPublic:false`），前端对不可读用户显示「本节未开放」占位；仅具备 `docDocs.update` 权限的编辑者可查看正文并操作开关。
 
-The doc home page has a top-right **Edit** button (shown to roles with
-`docDocs` CRUD access, via the host RBAC). It opens a drag-and-drop editor
-(`DocCategoryDocEditor`) to manage the hierarchy:
+---
 
-- Reorder categories by dragging; add / edit / delete categories.
-- Reorder documents inside a category by dragging; add / edit / delete docs.
-- Move a document to another category through its edit modal.
-- **Save & sync header** persists changes and regenerates the global header
-  navigation.
+## 全局头部导航 / Global header navigation
 
-## Dashboard CRUD & Menu
+模块在启动时和每次编辑后，从活跃文档层级重建主项目 `site.navigation` 配置（`syncNav.ts`），经主项目 `AppHeader` 的 `UNavigationMenu` 全局展示，无需改动主项目组件：
 
-Tables are registered via `registerDashboardTable` with `custom: false`, so the
-host's generic list/form/detail, advanced filters, search, batch operations and
-soft-delete work out of the box. Sidebar menu entries are merged into the shared
-`dashboard.menu` config automatically.
+- 点击头部文档 → 跳 `/doc/<docId>/<firstSectionId>`。
+- 点击头部分类 → 跳 `/doc?category=<slug>`（过滤首页卡片）。
 
-## Copying for a new module
+编辑分类/文档后，`autoSync()` 会自动重建导航并刷新主项目 `config:public`。
 
-1. Copy this folder to `modules/<name>`, rename package-scoped identifiers.
-2. Add `./modules/<name>` to the host `extends.local.txt` and set
-   `<NAME>_ENABLED=true` in the host `.env`.
-3. Edit `server/plugins/<name>.ts` to register your schema/tables/menu/seed.
-4. Import host services via the `~~/` alias (e.g. `~~/server/database`), not
-   fragile `../../../` relative paths. Keep module-internal imports relative;
-   never add `<name>` text into the host.
+---
+
+## 编辑文档 / Editing documents
+
+文档首页右上角有 **Edit** 按钮（对具备 `docDocs` CRUD 权限的角色可见，走主项目 RBAC）。点击打开拖拽式编辑器 `DocCategoryDocEditor`：
+
+- 拖拽重排分类；新增 / 编辑 / 删除分类。
+- 分类内拖拽重排文档；新增 / 编辑 / 删除文档。
+- 通过编辑弹窗把某文档移动到其它分类。
+- **Save & sync header** 会持久化改动并重建全局头部导航。
+
+---
+
+## 后台 CRUD 与菜单 / Dashboard CRUD & Menu
+
+三张表通过 `registerDashboardTable({ ..., custom: false })` 注册，主项目的通用列表/表单/详情、高级筛选、搜索、批量操作、软删除全部开箱即用。侧边菜单项自动并入共享的 `dashboard.menu` 配置。
+
+---
+
+## 复制为新的模块 / Copying for a new module
+
+1. 把本目录复制到主项目 `modules/<name>`，重命名包级标识符。
+2. 在主项目 `.env` 加 `<NAME>_ENABLED=true`（主项目会自动扫描 `modules/` 目录挂载）。
+3. 编辑 `server/plugins/<name>.ts`，注册你的 schema / 表 / 菜单 / 种子。
+4. 复用主项目基础设施用 `~~/` alias（如 `~~/server/database`），不要用脆弱的 `../../../` 相对路径；模块内部 import 保持相对路径；不要把 `<name>` 字样写进主项目。
