@@ -10,23 +10,30 @@ export type { DocCategoryGroup, DocSectionPage, DocOutline }
 
 /** SSR-fetch the category groups (categories + their published docs) for the home page. */
 export function useDocGroups() {
-  return useAsyncData<DocCategoryGroup[]>('doc:groups', () => $fetch<DocCategoryGroup[]>('/api/doc/groups'), { default: () => [] })
+  const requestFetch = useRequestFetch()
+  return useAsyncData<DocCategoryGroup[]>('doc:groups', () => requestFetch<DocCategoryGroup[]>('/api/doc/groups'), { default: () => [] })
 }
 
 /** SSR-fetch a single document's outline (doc + nested sections) for the persistent doc-section layout. */
 export function useDocOutline(docId: () => number) {
+  const requestFetch = useRequestFetch()
   return useAsyncData<DocOutline>(
     `doc:outline-${docId()}`,
-    () => $fetch<DocOutline>(`/api/doc/doc/${docId()}`),
+    () => requestFetch<DocOutline>(`/api/doc/doc/${docId()}`),
     { default: () => ({ doc: null, sections: [] }) }
   )
 }
 
 /** SSR-fetch a single document section page at /doc/:docId/:sectionId. */
 export function useDocSectionPage(docId: () => number, sectionId: () => number) {
+  // useRequestFetch() forwards the session cookie during SSR. A bare $fetch
+  // (ofetch) does NOT, so a logged-in editor's refresh would be seen as
+  // anonymous server-side and a private section's body would be withheld —
+  // the page then shows "no content" even though the section has content.
+  const requestFetch = useRequestFetch()
   return useAsyncData<DocSectionPage>(
     `doc:page-${docId()}-${sectionId()}`,
-    () => $fetch<DocSectionPage>(`/api/doc/doc/${docId()}/${sectionId()}`)
+    () => requestFetch<DocSectionPage>(`/api/doc/doc/${docId()}/${sectionId()}`)
   )
 }
 

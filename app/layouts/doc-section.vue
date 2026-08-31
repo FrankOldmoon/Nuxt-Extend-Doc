@@ -38,6 +38,16 @@ const outline = computed(() => outlineData.data.value?.sections ?? [])
 const outlinePending = computed(() => outlineData.pending.value)
 const outlineError = computed(() => outlineData.error.value)
 
+// The layout instance persists across navigations (so same-doc section switches
+// don't flicker), but that means useDocOutline only ever fetches the docId captured
+// on first setup. When we jump to a DIFFERENT doc, re-fetch the outline for the new
+// doc (the handler reads the current docId) and reset doc-scoped tree state.
+watch(docId, () => {
+  pendingPlaceholder.value = null
+  collapsedKeys.value = new Set()
+  refreshOutline()
+})
+
 function goToSection(id: number) {
   if (id === sectionId.value) return
   navigateTo(`/doc/${docId.value}/${id}`)
