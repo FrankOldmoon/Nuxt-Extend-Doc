@@ -13,6 +13,8 @@
       "notFound": "未找到该文档。",
       "outline": "目录",
       "addRoot": "新增顶层",
+      "addChild": "新增子项",
+      "addSibling": "新增同级",
       "editSection": "编辑章节",
       "createSection": "新建章节",
       "deleteSection": "删除章节",

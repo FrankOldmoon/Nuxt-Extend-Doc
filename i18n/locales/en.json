@@ -13,6 +13,8 @@
       "notFound": "Document not found.",
       "outline": "On this page",
       "addRoot": "New top-level",
+      "addChild": "Add child",
+      "addSibling": "Add sibling",
       "editSection": "Edit section",
       "createSection": "New section",
       "deleteSection": "Delete section",

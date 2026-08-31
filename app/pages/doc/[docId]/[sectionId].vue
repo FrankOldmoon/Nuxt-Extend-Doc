@@ -208,12 +208,33 @@ async function removeSection(id: number) {
   try {
     await cPost('/api/dashboard/data/docSections/batch', { action: 'soft-delete', ids: [id] })
     toast.add({ title: t('dashboard.crud.deleted'), color: 'primary' })
-    await refresh(true)
+    // If we were viewing the deleted section, jump back to this doc's first
+    // section so the reader always stays on a valid page.
+    const wasCurrent = Number(id) === sectionId.value
+    const target = wasCurrent ? firstSectionTarget() : null
+    if (target) {
+      await navigateTo(`/doc/${docId.value}/${target}`)
+    } else {
+      await refresh(true)
+    }
   } catch (e) {
     toast.add({ title: (e as any)?.data?.message || t('dashboard.crud.deleteFailed'), color: 'error' })
   } finally {
     deleting.value = false
   }
+}
+
+/** DFS through the nested outline to find the first (top-level) section id. */
+function firstSectionTarget(): number | null {
+  const walk = (nodes: typeof outline.value): number | null => {
+    for (const n of nodes) {
+      if (n.id >= 0) return n.id
+      const c = n.children?.length ? walk(n.children) : null
+      if (c != null) return c
+    }
+    return null
+  }
+  return walk(outline.value)
 }
 </script>
 
@@ -257,6 +278,22 @@ async function removeSection(id: number) {
                   {{ item.label }}
                   <span v-if="item.id < 0" class="ml-1 text-xs text-dimmed">(new)</span>
                 </button>
+              </template>
+
+              <!-- Replace the built-in delete with a confirmed soft-delete. -->
+              <template #actions="{ index, depth }">
+                <UButton v-if="depth < 2" icon="i-lucide-plus" variant="ghost" size="xs" color="primary" :title="t('doc.detail.addChild')" @click="onTreeAddChild(index)" />
+                <UButton icon="i-lucide-list-plus" variant="ghost" size="xs" color="primary" :title="t('doc.detail.addSibling')" @click="onTreeAddSibling(index)" />
+                <BaseConfirmButton
+                  icon="i-lucide-trash-2"
+                  color="error"
+                  variant="ghost"
+                  size="xs"
+                  :title="t('common.delete')"
+                  :confirm-text="t('common.confirmDelete')"
+                  :loading="deleting"
+                  @confirm="removeSection(flatTree[index]?.id)"
+                />
               </template>
             </BaseTreeEditor>
             <template v-else>
