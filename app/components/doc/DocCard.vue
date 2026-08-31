@@ -2,24 +2,37 @@
 /**
  * Doc module — single document card for the home page.
  * Clicking navigates to the document's first section page (`/doc/:docId/:sectionId`).
+ * If the document has no sections yet, it first asks the API to create the very
+ * first section, then jumps into it.
  */
 import type { DocDocView, DocCategoryGroup } from '../../server/api/doc/groups.get'
 
-defineProps<{
+const props = defineProps<{
   doc: DocDocView
   category: DocCategoryGroup
 }>()
 
 const { t } = useI18n()
+const toast = useToast()
+const opening = ref(false)
 
-function target(doc: DocDocView) {
-  if (doc.firstSectionId != null) return `/doc/${doc.id}/${doc.firstSectionId}`
-  return null
-}
-
-function open(doc: DocDocView) {
-  const to = target(doc)
-  if (to) navigateTo(to)
+async function open() {
+  const doc = props.doc
+  if (opening.value) return
+  opening.value = true
+  try {
+    let sectionId = doc.firstSectionId
+    if (sectionId == null) {
+      // No sections yet — ensure the first one exists, then navigate to it.
+      const res = await $fetch<{ id: number }>(`/api/doc/docs/${doc.id}/ensure-first-section`, { method: 'POST' })
+      sectionId = res?.id ?? null
+    }
+    if (sectionId != null) await navigateTo(`/doc/${doc.id}/${sectionId}`)
+  } catch (e) {
+    toast.add({ title: (e as any)?.data?.message || t('doc.home.openFailed'), color: 'error' })
+  } finally {
+    opening.value = false
+  }
 }
 </script>
 
@@ -27,7 +40,7 @@ function open(doc: DocDocView) {
   <UCard
     as="article"
     class="group flex cursor-pointer flex-col transition hover:shadow-lg"
-    @click="open(doc)"
+    @click="open"
   >
     <div class="flex items-start gap-3">
       <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">

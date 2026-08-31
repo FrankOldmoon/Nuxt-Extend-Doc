@@ -6,6 +6,7 @@
       "edit": "Edit",
       "empty": "No documents yet.",
       "sections": "{n} sections",
+      "openFailed": "Could not open document.",
       "publishedAt": "Published {date}"
     },
     "detail": {

@@ -159,6 +159,9 @@ async function saveDoc() {
       const created = res?.item ?? res
       if (created?.id) {
         docs.value.push({ id: created.id, title: payload.title, slug: payload.slug, excerpt: payload.excerpt, icon: null, categoryId: payload.categoryId, sortOrder: docs.value.length })
+        // A brand-new doc always starts with its first section, so it has a
+        // landing URL right away.
+        await cRequest(`/api/doc/docs/${created.id}/ensure-first-section`, { method: 'POST' }).catch(() => {})
       }
     }
     docModal.value = false

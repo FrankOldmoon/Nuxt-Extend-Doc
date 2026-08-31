@@ -6,6 +6,7 @@
       "edit": "编辑",
       "empty": "暂无文档。",
       "sections": "{n} 个章节",
+      "openFailed": "无法打开文档。",
       "publishedAt": "发布于 {date}"
     },
     "detail": {
