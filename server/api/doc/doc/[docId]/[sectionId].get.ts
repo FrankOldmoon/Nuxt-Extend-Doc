@@ -13,9 +13,8 @@
  * No auth required.
  */
 import { and, asc, eq, isNull } from 'drizzle-orm'
-import { db } from '~~/server/database'
+import { db, getSessionUser, roleCanTableAction } from '~~/server/sdk'
 import { createError } from 'h3'
-import { getSessionUser, roleCanTableAction } from '~~/server/utils/auth'
 import { docCategories, docDocs, docSections } from '../../../../database/schema'
 import { buildSectionTree, dfsFlatten, stripTree } from '../../../../utils/outline'
 import type { DocSectionOutline, OutlineNode } from '../../../../utils/outline'

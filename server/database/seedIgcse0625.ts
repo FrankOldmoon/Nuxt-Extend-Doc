@@ -11,7 +11,7 @@
  * `DOC_SEED_0625_FORCE=true` rebuilds it from this file.
  */
 import { eq } from 'drizzle-orm'
-import { db } from '~~/server/database'
+import { db } from '~~/server/sdk'
 import { markdownToTiptap } from '~~/app/components/base/ueditor/render/markdownToTiptap'
 import { SYLLABUS_REQUIREMENTS } from '../data/syllabus0625'
 import { docCategories, docDocs, docSections } from './schema'

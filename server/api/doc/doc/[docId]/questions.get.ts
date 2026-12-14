@@ -13,9 +13,8 @@
  * Private chapters are only included for users who may edit docs.
  */
 import { and, asc, eq, isNull } from 'drizzle-orm'
-import { db } from '~~/server/database'
+import { db, getSessionUser, roleCanTableAction } from '~~/server/sdk'
 import { createError } from 'h3'
-import { getSessionUser, roleCanTableAction } from '~~/server/utils/auth'
 import { docDocs, docSections } from '../../../../database/schema'
 import { buildSectionTree } from '../../../../utils/outline'
 import type { OutlineNode } from '../../../../utils/outline'

@@ -8,7 +8,7 @@
  */
 import { createError } from 'h3'
 import { syncHeaderNavigation } from '../../utils/syncNav'
-import { getSessionUser, roleCanTableAction } from '~~/server/utils/auth'
+import { getSessionUser, roleCanTableAction } from '~~/server/sdk'
 
 export default defineEventHandler(async (event) => {
   const ctx = await getSessionUser(event)

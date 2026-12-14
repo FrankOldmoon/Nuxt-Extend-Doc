@@ -12,11 +12,13 @@
  *   - document:  { label, url: '/doc/<docId>/<firstSectionId>', order, parentId: cat.name }
  */
 import { and, asc, eq, isNull } from 'drizzle-orm'
-import { db } from '~~/server/database'
-import { configs as configsTable } from '~~/server/database/schema'
+import { db, schema as hostSchema } from '~~/server/sdk'
 import * as docSchema from '../database/schema'
 import { buildNavItems } from './navItems'
 import type { NavCategoryRow, NavDocRow } from './navItems'
+
+// Host tables are reached through the SDK's schema namespace.
+const { configs: configsTable } = hostSchema
 
 const NAVIGATION_KEY = 'site.navigation'
 

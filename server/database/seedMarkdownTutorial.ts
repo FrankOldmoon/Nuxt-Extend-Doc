@@ -10,7 +10,7 @@
  * Trigger it from the doc plugin when `DOC_SEED_TUTORIAL=true`.
  */
 import { eq } from 'drizzle-orm'
-import { db } from '~~/server/database'
+import { db } from '~~/server/sdk'
 import { docCategories, docDocs, docSections } from './schema'
 import { markdownToTiptap } from '../utils/markdownToTiptap'
 

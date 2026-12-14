@@ -8,7 +8,7 @@
  * Returns: DocCategoryGroup[]
  */
 import { and, asc, eq, isNull } from 'drizzle-orm'
-import { db } from '~~/server/database'
+import { db } from '~~/server/sdk'
 import { docCategories, docDocs, docSections } from '../../database/schema'
 
 export interface DocDocView {

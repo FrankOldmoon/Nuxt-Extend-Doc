@@ -13,10 +13,9 @@
  * Allowed only for callers whose role can update doc_sections (editor/admin).
  */
 import { and, eq, isNull } from 'drizzle-orm'
-import { db } from '~~/server/database'
+import { db, getSessionUser, roleCanTableAction } from '~~/server/sdk'
 import { createError } from 'h3'
 import { docSections } from '../../../../database/schema'
-import { getSessionUser, roleCanTableAction } from '~~/server/utils/auth'
 
 interface SectionNode { id: number; parentId: number | null; sortOrder: number }
 

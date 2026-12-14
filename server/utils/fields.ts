@@ -6,7 +6,7 @@
  * free. Field labels resolve through the module's own i18n files
  * (`dashboard.fields.<table>.<field>` / `dashboard.tables.<table>`).
  */
-import type { TableMeta } from '~~/app/types/dashboard'
+import type { TableMeta } from '~~/server/sdk'
 
 export const docCategoryMeta: TableMeta = {
   table: 'docCategories',

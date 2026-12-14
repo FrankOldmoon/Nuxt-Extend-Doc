@@ -14,7 +14,7 @@
  * No auth required. Only published (active) documents are publicly visible.
  */
 import { and, asc, eq, isNull } from 'drizzle-orm'
-import { db } from '~~/server/database'
+import { db } from '~~/server/sdk'
 import { createError } from 'h3'
 import { docCategories, docDocs, docSections } from '../../../database/schema'
 import { buildSectionTree, stripTree } from '../../../utils/outline'

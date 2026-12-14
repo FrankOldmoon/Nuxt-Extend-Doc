@@ -9,7 +9,7 @@
  * server/ directory) — the module reuses the host connection, it never opens
  * its own.
  */
-import { pool } from '~~/server/database'
+import { pool } from '~~/server/sdk'
 
 const DDL = `
 CREATE TABLE IF NOT EXISTS doc_categories (

@@ -13,10 +13,9 @@
  * available to any authenticated role that may update docs.
  */
 import { and, asc, eq, isNull } from 'drizzle-orm'
-import { db } from '~~/server/database'
+import { db, getSessionUser, roleCanTableAction } from '~~/server/sdk'
 import { createError } from 'h3'
 import { docDocs, docSections } from '../../../../database/schema'
-import { getSessionUser, roleCanTableAction } from '~~/server/utils/auth'
 
 export default defineEventHandler(async (event) => {
   const ctx = await getSessionUser(event)

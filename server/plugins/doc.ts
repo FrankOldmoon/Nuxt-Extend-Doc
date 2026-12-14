@@ -14,12 +14,7 @@
  *      "replaces the host header navigation" without touching host components.
  */
 import { eq } from 'drizzle-orm'
-import { db } from '~~/server/database'
-import { configs as configsTable } from '~~/server/database/schema'
-import {
-  registerDrizzleSchema,
-  registerDashboardTable
-} from '~~/server/utils/dashboard/tables'
+import { db, schema as hostSchema, registerDrizzleSchema, registerDashboardTable } from '~~/server/sdk'
 import * as docSchema from '../database/schema'
 import { runDocMigrations } from '../database/migrate'
 import { seedIgcse0580 } from '../database/seedIgcse0580'
@@ -31,6 +26,9 @@ import {
   docDocMeta,
   docSectionMeta
 } from '../utils/fields'
+
+// Host tables are reached through the SDK's schema namespace.
+const { configs: configsTable } = hostSchema
 
 const DASHBOARD_MENU_KEY = 'dashboard.menu'
 
