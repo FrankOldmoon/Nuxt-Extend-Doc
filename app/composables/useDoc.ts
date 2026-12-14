@@ -51,6 +51,24 @@ export function richTextToPlain(content: Record<string, unknown> | null | undefi
   return parts.join(' ')
 }
 
+/** Heading texts of a Tiptap JSON document, in document order. */
+export function richTextHeadings(content: Record<string, unknown> | null | undefined): string[] {
+  if (!content || typeof content !== 'object') return []
+  const out: string[] = []
+  const walk = (node: any) => {
+    if (!node) return
+    if (node.type === 'heading') {
+      const text = richTextToPlain(node).replace(/\s+/g, ' ').trim()
+      if (text) out.push(text)
+      return
+    }
+    const children = node.content
+    if (Array.isArray(children)) children.forEach(walk)
+  }
+  walk(content)
+  return out
+}
+
 /** Rough reading-time estimate: 250 Chinese/words per minute, min 1 min. */
 export function docReadingTime(content: string | Record<string, unknown> | null | undefined): number {
   const s = (typeof content === 'string' ? content : richTextToPlain(content)).trim()

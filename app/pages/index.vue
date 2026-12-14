@@ -9,6 +9,8 @@
  * with docDocs CRUD) that opens the drag-and-drop category → document editor;
  * editing re-syncs the host header navigation.
  */
+import { usePageMeta } from '~~/app/composables/usePageMeta'
+
 const { t } = useI18n()
 const toast = useToast()
 
@@ -29,6 +31,9 @@ const filteredGroups = computed(() => {
 // --- Permissions ---
 const { canEdit } = useUserDocsPermission()
 
+// --- Presentation override (a module may replace the home content) ---
+const ui = useDocUi()
+
 // --- Category → document editor modal ---
 const editorOpen = ref(false)
 function openEditor() {
@@ -40,14 +45,54 @@ async function onEditorSaved() {
   await refresh()
 }
 
-useSeoMeta(() => ({
-  title: () => t('doc.home.title'),
-  ogTitle: () => t('doc.home.title')
-}))
+// Opening a course jumps into its first section (creating one when missing).
+const opening = ref(false)
+async function openDoc(doc: { id: number, firstSectionId: number | null }) {
+  if (opening.value) return
+  opening.value = true
+  try {
+    let sectionId = doc.firstSectionId
+    if (sectionId == null) {
+      const res = await $fetch<{ id: number }>(`/api/doc/docs/${doc.id}/ensure-first-section`, { method: 'POST' })
+      sectionId = res?.id ?? null
+    }
+    if (sectionId != null) await navigateTo(`/doc/${doc.id}/${sectionId}`)
+  } catch (e) {
+    toast.add({ title: (e as any)?.data?.message || t('doc.home.openFailed'), color: 'error' })
+  } finally {
+    opening.value = false
+  }
+}
+
+// ---- SEO: read from the catalogue itself (the courses on offer) ----
+// A filtered view (`/?category=…`) is titled by its category; the full
+// catalogue keeps the site title alone. Both `/` and `/doc` serve this page, so
+// they canonicalise to the home route.
+const visibleDocs = computed(() => filteredGroups.value.flatMap(g => g.docs))
+usePageMeta({
+  title: () => (activeSlug.value ? (filteredGroups.value[0]?.name ?? '') : ''),
+  description: () => visibleDocs.value
+    .map(d => (d.excerpt ? `${d.title} — ${d.excerpt}` : d.title))
+    .slice(0, 4)
+    .join(' · ') || t('doc.home.subtitle'),
+  keywords: () => [...filteredGroups.value.map(g => g.name), ...visibleDocs.value.map(d => d.title)],
+  canonicalPath: '/'
+})
 </script>
 
 <template>
-  <UContainer class="py-10">
+  <!-- A module may replace the whole home content (see `useDocUi`). -->
+  <component
+    :is="ui.home"
+    v-if="ui.home"
+    :groups="filteredGroups"
+    :loading="status === 'pending'"
+    :can-edit="canEdit"
+    @edit="openEditor"
+    @open="openDoc"
+  />
+
+  <UContainer v-else class="py-10">
     <header class="mb-8 flex flex-wrap items-start justify-between gap-4">
       <div>
         <h1 class="text-3xl font-bold tracking-tight text-highlighted">{{ t('doc.home.title') }}</h1>
@@ -99,11 +144,11 @@ useSeoMeta(() => ({
         </div>
       </div>
     </div>
-
-    <!-- Category → document drag editor -->
-    <DocCategoryDocEditor
-      v-model:open="editorOpen"
-      @saved="onEditorSaved"
-    />
   </UContainer>
+
+  <!-- Category → document drag editor -->
+  <DocCategoryDocEditor
+    v-model:open="editorOpen"
+    @saved="onEditorSaved"
+  />
 </template>

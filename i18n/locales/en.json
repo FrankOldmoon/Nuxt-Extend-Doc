@@ -1,5 +1,11 @@
 {
   "doc": {
+    "embed": {
+      "practice": "Past-paper practice",
+      "marks": "{n} marks",
+      "loading": "Loading question…",
+      "missing": "Question could not be loaded (is the igclass module enabled?)."
+    },
     "home": {
       "title": "Docs",
       "subtitle": "Browse documents organised by category.",
@@ -22,6 +28,7 @@
       "noSections": "This document has no sections yet.",
       "emptySection": "This section has no content yet.",
       "onThisPage": "On this page",
+      "progress": "Progress",
       "directory": "Sections",
       "toc": "On this page",
       "noHeadings": "No headings in this section.",

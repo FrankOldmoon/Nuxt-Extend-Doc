@@ -4,6 +4,8 @@
  * Renders the nested section tree as clickable links (recursive) with
  * expand/collapse for nodes that have children. Used for read-only/SSR views so
  * the left-hand directory is visible and navigable without login.
+ *
+ * A chapter whose embedded questions are all answered correctly gets a ✓.
  */
 interface OutlineNode { id: number, title: string, children?: OutlineNode[] }
 
@@ -13,9 +15,14 @@ const props = withDefaults(defineProps<{
   currentId?: number
   /** Key used to namespace per-node collapse state. */
   nodeKey?: string
-}>(), { depth: 0, currentId: undefined, nodeKey: '' })
+  /** Sections whose questions are all completed (rendered with a ✓). */
+  passedIds?: number[]
+}>(), { depth: 0, currentId: undefined, nodeKey: '', passedIds: () => [] })
 
 const emit = defineEmits<{ open: [id: number] }>()
+
+// A module may replace how a directory row looks (see `useDocUi`).
+const ui = useDocUi()
 
 // Local collapse state, namespaced per node. Defaults to expanded.
 const localCollapsed = ref(new Set<string>())
@@ -33,6 +40,7 @@ const collapsed = computed({
 })
 
 const hasChildren = computed(() => !!props.node.children?.length)
+const passed = computed(() => props.passedIds.includes(props.node.id))
 </script>
 
 <template>
@@ -48,13 +56,25 @@ const hasChildren = computed(() => !!props.node.children?.length)
         <UIcon :name="collapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'" class="size-3" />
       </button>
       <span v-else class="shrink-0 h-4 w-4" />
+      <component
+        :is="ui.outlineItem"
+        v-if="ui.outlineItem"
+        class="min-w-0 flex-1"
+        :node="props.node"
+        :depth="props.depth"
+        :current="props.node.id === props.currentId"
+        :passed="passed"
+        @open="emit('open', $event)"
+      />
       <button
+        v-else
         type="button"
-        class="min-w-0 flex-1 text-left text-sm truncate rounded px-1 py-0.5 transition-colors"
-        :class="props.node.id === props.currentId ? 'text-primary font-medium' : 'text-muted hover:text-highlighted'"
+        class="min-w-0 flex-1 flex items-center gap-1 text-left text-sm truncate rounded px-1 py-0.5 transition-colors"
+        :class="props.node.id === props.currentId ? 'text-primary font-medium' : (passed ? 'text-success' : 'text-muted hover:text-highlighted')"
         @click="emit('open', props.node.id)"
       >
-        {{ props.node.title }}
+        <span class="truncate">{{ props.node.title }}</span>
+        <UIcon v-if="passed" name="i-lucide-circle-check-big" class="size-3.5 shrink-0 text-success" />
       </button>
     </div>
     <div v-if="hasChildren && !collapsed" class="space-y-0.5">
@@ -65,6 +85,7 @@ const hasChildren = computed(() => !!props.node.children?.length)
         :depth="props.depth + 1"
         :current-id="props.currentId"
         :node-key="`${props.nodeKey}/${i}`"
+        :passed-ids="props.passedIds"
         @open="emit('open', $event)"
       />
     </div>

@@ -10,12 +10,14 @@
  * Each section is its own page and uses the host default layout underneath so
  * the global header navigation remains visible.
  */
-import { useDocSectionPage } from '../../../composables/useDoc'
+import { useDocSectionPage, richTextToPlain, richTextHeadings } from '../../../composables/useDoc'
 import { useUserDocsPermission } from '../../../composables/useUserDocsPermission'
+import { usePageMeta, useJsonLd } from '~~/app/composables/usePageMeta'
+import DocToc from '../../../components/doc/DocToc.vue'
 
 definePageMeta({ layout: 'doc-section' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const toast = useToast()
 const route = useRoute()
 
@@ -58,18 +60,55 @@ const openOutline = inject<() => void>('doc:openOutline', () => {})
 const registerSectionRefresh = inject<(fn: () => Promise<void>) => void>('doc:registerSectionRefresh', () => {})
 registerSectionRefresh(() => refresh(true))
 
-useSeoMeta(() => ({
-  title: () => page.value ? `${page.value.section.title} · ${page.value.doc.title}` : t('doc.detail.title'),
-  description: () => undefined,
-  ogTitle: () => page.value ? page.value.section.title : undefined
+// Inline module panels (e.g. the igclass user-stats card) render above the TOC.
+// They receive the layout's per-document question map so they do not refetch it.
+const { isLoggedIn } = useAuth()
+const readerPanels = useReaderPanels()
+const chapters = inject<Ref<ReaderChapter[]>>('doc:chapters', ref<ReaderChapter[]>([]))
+
+// ---- SEO: title from the chapter, description and keywords from its body ----
+const seoText = computed(() => richTextToPlain(section.value?.content).replace(/\s+/g, ' ').trim())
+const seoDescription = computed(() => (seoText.value.length > 160 ? `${seoText.value.slice(0, 157)}…` : seoText.value))
+const seoKeywords = computed(() => [
+  doc.value?.title,
+  doc.value?.category?.name,
+  section.value?.title,
+  ...richTextHeadings(section.value?.content)
+].filter((k): k is string => !!k))
+
+const { canonical, siteTitle } = usePageMeta({
+  title: () => (page.value ? `${page.value.section.title} · ${page.value.doc.title}` : t('doc.detail.title')),
+  description: seoDescription,
+  keywords: seoKeywords,
+  type: 'article',
+  // A private section keeps its body from anonymous readers, so keep it out of
+  // the index as well.
+  indexable: () => sectionPublic.value
+})
+
+useJsonLd(() => ({
+  '@context': 'https://schema.org',
+  '@type': 'Article',
+  headline: section.value?.title ?? '',
+  description: seoDescription.value,
+  keywords: seoKeywords.value,
+  articleSection: doc.value?.category?.name ?? undefined,
+  inLanguage: String(locale.value),
+  url: canonical.value,
+  mainEntityOfPage: canonical.value,
+  publisher: { '@type': 'Organization', name: siteTitle.value }
 }))
 
 // ---- Mobile: TOC drawer (the directory drawer lives in the layout) ----
+// A module may replace the TOC component (see `useDocUi`).
+const ui = useDocUi()
+const tocComponent = computed(() => ui.toc ?? DocToc)
+
 const tocOpen = ref(false)
-const drawerTocRef = ref<InstanceType<typeof DocToc> | null>(null)
+const drawerTocRef = ref<{ rescan?: () => void } | null>(null)
 
 watch(tocOpen, (open) => {
-  if (open) drawerTocRef.value?.rescan()
+  if (open) drawerTocRef.value?.rescan?.()
 })
 </script>
 
@@ -79,7 +118,7 @@ watch(tocOpen, (open) => {
     <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-muted" />
   </div>
 
-  <div v-else-if="page">
+  <div v-else-if="page" class="lg:h-full lg:min-h-0">
     <!-- Mobile only: open the layout's directory drawer + this page's TOC drawer -->
     <div class="mb-4 flex items-center justify-between gap-3 lg:hidden">
       <UButton
@@ -98,22 +137,9 @@ watch(tocOpen, (open) => {
       />
     </div>
 
-    <div class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_220px]">
-      <!-- Center: current section body -->
-      <article class="doc-article mx-auto w-full max-w-2xl min-w-0">
-        <!-- Per-section public/private toggle (editors only) -->
-        <div v-if="canEdit" class="mb-5 flex items-center justify-between gap-3 rounded-lg border border-default bg-(--ui-bg-elevated) px-3 py-2">
-          <div class="min-w-0">
-            <p class="text-sm font-medium text-highlighted">{{ t('doc.detail.access') }}</p>
-            <p class="text-xs text-dimmed">{{ t('doc.detail.accessHint') }}</p>
-          </div>
-          <USwitch
-            :model-value="sectionPublic"
-            :loading="toggling"
-            @update:model-value="onTogglePublic"
-          />
-        </div>
-
+    <div class="grid grid-cols-1 gap-8 lg:h-full lg:grid-cols-[minmax(0,1fr)_240px] lg:gap-6">
+      <!-- Center: current section body (its own scroll box) -->
+      <article class="doc-article mx-auto w-full max-w-3xl min-w-0 lg:h-full lg:overflow-y-auto lg:py-8">
         <header class="mb-6">
           <div class="mb-2 flex flex-wrap items-center gap-3">
             <NuxtLink v-if="doc?.category" :to="`/?category=${doc.category.slug}`" class="flex items-center gap-1.5 text-xs text-dimmed hover:text-primary">
@@ -159,13 +185,25 @@ watch(tocOpen, (open) => {
         </nav>
       </article>
 
-      <!-- Right: TOC -->
-      <aside class="hidden lg:block">
-        <DocToc container=".doc-article" :json="section?.content" :title="section?.title" />
+      <!-- Right: pinned editor controls, then the scrolling TOC.
+           `doc-reader-right` is a generic hook a theme module may style. -->
+      <aside class="doc-reader-right hidden lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:py-8">
+        <!-- Section controls (editors only): always visible above “On this page” -->
+        <div v-if="canEdit" class="mb-4 shrink-0 space-y-3 rounded-xl border border-default bg-(--ui-bg-elevated) p-3">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <p class="text-sm font-medium text-highlighted">{{ t('doc.detail.access') }}</p>
+              <p class="text-xs text-dimmed">{{ t('doc.detail.accessHint') }}</p>
+            </div>
+            <USwitch
+              :model-value="sectionPublic"
+              :loading="toggling"
+              @update:model-value="onTogglePublic"
+            />
+          </div>
 
-        <!-- Section actions: below the TOC -->
-        <div v-if="canEdit" class="mt-6 border-t border-default pt-4">
-          <p class="mb-3 text-xs text-dimmed">{{ t('doc.detail.readingTime', { minutes: readingTime }) }}</p>
+          <p class="text-xs text-dimmed">{{ t('doc.detail.readingTime', { minutes: readingTime }) }}</p>
+
           <div class="flex items-center gap-2">
             <UButton icon="i-lucide-pencil" color="primary" variant="soft" flex-1 :label="t('doc.detail.editSection')" @click="openEditor(sectionId)" />
             <BaseVersionHistoryModal
@@ -179,6 +217,23 @@ watch(tocOpen, (open) => {
             />
           </div>
         </div>
+
+        <!-- Inline panels contributed by modules (e.g. igclass user stats),
+             shown above the "On this page" TOC. -->
+        <div v-if="isLoggedIn && readerPanels.length" class="mb-4 shrink-0 space-y-3">
+          <component
+            :is="panel.component"
+            v-for="panel in readerPanels"
+            :key="panel.key"
+            :doc-id="docId"
+            :section-id="sectionId"
+            :chapters="chapters"
+          />
+        </div>
+
+        <div class="lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+          <component :is="tocComponent" container=".doc-article" :json="section?.content" :title="section?.title" />
+        </div>
       </aside>
     </div>
 
@@ -186,7 +241,7 @@ watch(tocOpen, (open) => {
     <UDrawer v-model:open="tocOpen" :title="t('doc.detail.toc')" direction="right">
       <template #content>
         <div class="p-4">
-          <DocToc ref="drawerTocRef" container=".doc-article" :json="section?.content" :title="section?.title" />
+          <component :is="tocComponent" ref="drawerTocRef" container=".doc-article" :json="section?.content" :title="section?.title" />
         </div>
       </template>
     </UDrawer>

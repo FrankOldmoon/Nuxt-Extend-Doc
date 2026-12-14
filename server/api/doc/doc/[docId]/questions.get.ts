@@ -1,0 +1,93 @@
+/**
+ * Public — the question map of a document.
+ *
+ * URL: /api/doc/doc/:docId/questions
+ *
+ * Returns EVERY active chapter of the document as a tree mirroring the outline,
+ * each with the opaque question codes its body references (`igcseQuestion`
+ * rich-text nodes; a chapter without questions carries an empty list). The
+ * reader's registered actions / panels / progress provider resolve those codes
+ * themselves, so this endpoint stays free of any knowledge about who produced
+ * or can grade a question.
+ *
+ * Private chapters are only included for users who may edit docs.
+ */
+import { and, asc, eq, isNull } from 'drizzle-orm'
+import { db } from '~~/server/database'
+import { createError } from 'h3'
+import { getSessionUser, roleCanTableAction } from '~~/server/utils/auth'
+import { docDocs, docSections } from '../../../../database/schema'
+import { buildSectionTree } from '../../../../utils/outline'
+import type { OutlineNode } from '../../../../utils/outline'
+
+export interface DocChapterQuestions {
+  sectionId: number
+  title: string
+  /** Distinct question codes embedded in this chapter's body (may be empty). */
+  codes: string[]
+  children?: DocChapterQuestions[]
+}
+
+/** Recursively collect `igcseQuestion` codes from a rich-text document. */
+function collectQuestionCodes(node: unknown, out: string[]) {
+  if (!node || typeof node !== 'object') return
+  const n = node as { type?: string, attrs?: { code?: unknown }, content?: unknown[] }
+  if (n.type === 'igcseQuestion' && n.attrs?.code) {
+    const code = String(n.attrs.code).trim()
+    if (code) out.push(code)
+  }
+  if (Array.isArray(n.content)) n.content.forEach(child => collectQuestionCodes(child, out))
+}
+
+export default defineEventHandler(async (event): Promise<{ chapters: DocChapterQuestions[] }> => {
+  const docId = Number(getRouterParam(event, 'docId'))
+  if (!docId) {
+    throw createError({ statusCode: 400, statusMessage: 'docId is required' })
+  }
+
+  const [doc] = await db
+    .select({ id: docDocs.id, status: docDocs.status })
+    .from(docDocs)
+    .where(and(eq(docDocs.id, docId), isNull(docDocs.deletedAt)))
+
+  if (!doc) {
+    throw createError({ statusCode: 404, statusMessage: 'Document not found' })
+  }
+  if (doc.status !== 'published') {
+    throw createError({ statusCode: 404, statusMessage: 'Document is not published' })
+  }
+
+  const ctx = await getSessionUser(event)
+  const canEdit = !!ctx?.role && roleCanTableAction(ctx.role.permissions, 'docDocs', 'update')
+
+  const rows = await db
+    .select({
+      id: docSections.id,
+      title: docSections.title,
+      parentId: docSections.parentId,
+      content: docSections.content,
+      isPublic: docSections.isPublic
+    })
+    .from(docSections)
+    .where(and(eq(docSections.docId, doc.id), eq(docSections.isActive, true), isNull(docSections.deletedAt)))
+    .orderBy(asc(docSections.sortOrder), asc(docSections.id))
+
+  const codesById = new Map<number, string[]>()
+  for (const row of rows) {
+    if (!canEdit && row.isPublic === false) continue
+    const codes: string[] = []
+    collectQuestionCodes(row.content, codes)
+    codesById.set(row.id, [...new Set(codes)])
+  }
+
+  // Build the same nested outline the reader shows, then attach the codes.
+  const tree = buildSectionTree(rows.filter(row => codesById.has(row.id)))
+  const toChapter = (node: OutlineNode): DocChapterQuestions => ({
+    sectionId: node.id,
+    title: node.title,
+    codes: codesById.get(node.id) ?? [],
+    children: node.children?.length ? node.children.map(toChapter) : undefined
+  })
+
+  return { chapters: tree.map(toChapter) }
+})

@@ -268,6 +268,80 @@ function onOutlineOpen(id: number) {
   goToSection(id)
 }
 
+// ---- Reader actions (contributed by modules, invisible to guests) ----
+// The reader renders whatever actions a module registered through the host's
+// `registerReaderAction` (e.g. igclass contributes Favorites / Mistake book /
+// My learning / Progress). The reader imports no module and no module imports
+// the reader — they only agree on that generic host contract.
+const { isLoggedIn } = useAuth()
+const readerActions = useReaderActions()
+const readerPanels = useReaderPanels()
+const ui = useDocUi()
+
+const activeAction = ref<ReaderAction | null>(null)
+const actionModalOpen = computed({
+  get: () => !!activeAction.value,
+  set: (v: boolean) => { if (!v) activeAction.value = null }
+})
+const actionTitle = computed(() => (activeAction.value ? t(activeAction.value.label) : ''))
+
+// Chapter → question-code map. Loaded once per document for the signed-in
+// reader: inline panels, the directory ✓ marks and the progress actions all
+// need it.
+const chapters = ref<ReaderChapter[]>([])
+const chaptersLoaded = ref(false)
+const chaptersLoading = ref(false)
+const requestFetch = useRequestFetch()
+
+watch(docId, () => {
+  chaptersLoaded.value = false
+  chaptersLoading.value = false
+  chapters.value = []
+})
+
+async function ensureChapters() {
+  if (chaptersLoaded.value || chaptersLoading.value) return
+  chaptersLoading.value = true
+  try {
+    const res = await requestFetch<{ chapters: ReaderChapter[] }>(`/api/doc/doc/${docId.value}/questions`)
+    chapters.value = res?.chapters ?? []
+  } catch {
+    chapters.value = []
+  } finally {
+    chaptersLoading.value = false
+    chaptersLoaded.value = true
+  }
+}
+
+// Signed-in readers get the question map (panels, directory ✓, progress).
+const needsChapters = computed(() => readerPanels.length > 0 || hasReaderProgressProvider())
+watch(isLoggedIn, (loggedIn) => {
+  if (loggedIn && needsChapters.value) ensureChapters()
+}, { immediate: true })
+
+// ---- Question progress (contributed by a module, e.g. igclass) ----
+// The reader only knows chapters / headings and their opaque question codes; a
+// registered provider resolves the reader's status per code. Resolved on the
+// client (per-user data) and re-resolved whenever an answer bumps the token.
+const { progress: readerProgress, token: progressToken, refresh: refreshProgress } = useReaderProgress()
+const allCodes = computed(() => flattenReaderChapters(chapters.value).flatMap(c => c.codes))
+
+watch([allCodes, progressToken], () => {
+  if (import.meta.client && isLoggedIn.value) refreshProgress(allCodes.value)
+}, { immediate: true })
+
+/** Sections whose embedded questions are all answered correctly. */
+const passedIds = computed(() =>
+  flattenReaderChapters(chapters.value)
+    .filter(chapter => readerNodeDone(readerProgress.value, chapter.codes))
+    .map(chapter => chapter.sectionId)
+)
+
+async function openAction(action: ReaderAction) {
+  if (action.requiresChapters) await ensureChapters()
+  activeAction.value = action
+}
+
 // The page registers its own section reload so the layout can trigger it after
 // an edit save (see refreshDocData).
 const sectionRefresh = ref<(() => Promise<void>) | null>(null)
@@ -276,15 +350,59 @@ const sectionRefresh = ref<(() => Promise<void>) | null>(null)
 provide('doc:openOutline', () => { outlineOpen.value = true })
 provide('doc:openEditor', (id?: number) => { openEdit(id) })
 provide('doc:registerSectionRefresh', (fn: () => Promise<void>) => { sectionRefresh.value = fn })
+// The page's right column renders module panels above its TOC; they need the
+// same (layout-scoped, per-document) question map the action modals use.
+provide('doc:chapters', chapters)
+
+// The shell fills the viewport height, so the page itself must not scroll at
+// `lg` — otherwise the host footer below the shell would drag the three columns
+// along with the page. Below `lg` the reader keeps its normal document flow.
+// The class goes through the head instead of `classList` on mount, so the very
+// first SSR paint already shows the themed reader (no white flash before
+// hydration); unhead merges it with any other html class (e.g. the colour
+// mode's `dark`) and drops it again when the reader is left.
+useHead({ htmlAttrs: { class: 'doc-reader' } })
+
+// `overflow: hidden` only stops the reader from scrolling the page; anything
+// that scrolls it programmatically (a stray `scrollIntoView`, scroll
+// restoration after a reload) would still hide the header with no way to
+// scroll back, so any document offset at `lg` is reset right away.
+function pinDocument() {
+  if (window.innerWidth >= 1024 && window.scrollY !== 0) window.scrollTo(0, 0)
+}
+
+onMounted(() => {
+  pinDocument()
+  window.addEventListener('scroll', pinDocument, { passive: true })
+})
+onBeforeUnmount(() => window.removeEventListener('scroll', pinDocument))
 </script>
 
 <template>
   <NuxtLayout name="default">
-    <UContainer class="py-8">
-      <div class="grid grid-cols-1 gap-8 lg:grid-cols-[240px_minmax(0,1fr)]">
-        <!-- Left: persistent outline -->
-        <aside class="hidden lg:block">
-          <div class="sticky top-[calc(var(--ui-header-height,56px)+24px)]">
+    <!-- Reader shell: from `lg` up the page itself never scrolls — each of the
+         three columns is its own scroll box (directory / article / TOC). -->
+    <UContainer class="lg:h-[calc(100dvh-var(--ui-header-height,56px))] lg:overflow-hidden lg:py-0">
+      <div class="grid grid-cols-1 gap-8 py-8 lg:h-full lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-6 lg:py-0">
+        <!-- Left: persistent outline (own scroll box). `doc-reader-left` is a
+             generic hook a theme module may style; the reader itself stays plain. -->
+        <aside class="doc-reader-left hidden lg:block lg:h-full lg:min-h-0 lg:overflow-y-auto lg:py-8 lg:pr-2">
+          <div>
+            <!-- Reader actions contributed by modules (e.g. igclass learning
+                 shortcuts + course progress). Guests do not see them. -->
+            <div v-if="isLoggedIn && readerActions.length" class="mb-4 grid grid-cols-2 gap-1.5">
+              <UButton
+                v-for="action in readerActions"
+                :key="action.key"
+                size="xs"
+                variant="soft"
+                :color="action.color || 'neutral'"
+                :icon="action.icon"
+                :label="t(action.label)"
+                @click="openAction(action)"
+              />
+            </div>
+
             <UAlert
               v-if="outlineError"
               color="error"
@@ -315,6 +433,7 @@ provide('doc:registerSectionRefresh', (fn: () => Promise<void>) => { sectionRefr
                           :node="node"
                           :depth="0"
                           :current-id="sectionId"
+                          :passed-ids="passedIds"
                           @open="goToSection"
                         />
                       </nav>
@@ -334,14 +453,30 @@ provide('doc:registerSectionRefresh', (fn: () => Promise<void>) => { sectionRefr
                         @delete="onTreeDelete"
                       >
                         <template #item="{ item }">
+                          <component
+                            :is="ui.outlineItem"
+                            v-if="ui.outlineItem"
+                            class="min-w-0 flex-1"
+                            :node="{ id: item.id, title: item.label }"
+                            :depth="item.depth"
+                            :current="item.id >= 0 && item.id === sectionId"
+                            :passed="passedIds.includes(item.id)"
+                            @open="goToSection"
+                          />
                           <button
-                            class="flex-1 min-w-0 text-left text-sm truncate rounded px-1 py-0.5 transition-colors"
+                            v-else
+                            class="flex-1 min-w-0 flex items-center gap-1 text-left text-sm truncate rounded px-1 py-0.5 transition-colors"
                             :class="item.id >= 0 && item.id === sectionId ? 'text-primary font-medium' : 'text-muted hover:text-highlighted'"
                             :disabled="item.id < 0"
                             @click="goToSection(item.id)"
                           >
-                            {{ item.label }}
+                            <span class="truncate">{{ item.label }}</span>
                             <span v-if="item.id < 0" class="ml-1 text-xs text-dimmed">(new)</span>
+                            <UIcon
+                              v-else-if="passedIds.includes(item.id)"
+                              name="i-lucide-circle-check-big"
+                              class="size-3.5 shrink-0 text-success"
+                            />
                           </button>
                         </template>
 
@@ -396,6 +531,7 @@ provide('doc:registerSectionRefresh', (fn: () => Promise<void>) => { sectionRefr
                     :node="node"
                     :depth="0"
                     :current-id="sectionId"
+                    :passed-ids="passedIds"
                     @open="goToSection"
                   />
                 </nav>
@@ -404,8 +540,8 @@ provide('doc:registerSectionRefresh', (fn: () => Promise<void>) => { sectionRefr
           </div>
         </aside>
 
-        <!-- Center + right TOC (rendered by the section page) -->
-        <main class="min-w-0">
+        <!-- Center article + right TOC (own scroll boxes, rendered by the page) -->
+        <main class="min-w-0 lg:h-full lg:min-h-0 lg:overflow-hidden">
           <slot />
         </main>
       </div>
@@ -415,6 +551,18 @@ provide('doc:registerSectionRefresh', (fn: () => Promise<void>) => { sectionRefr
     <UDrawer v-model:open="outlineOpen" :title="t('doc.detail.directory')" direction="left">
       <template #content>
         <div class="p-4">
+          <div v-if="isLoggedIn && readerActions.length" class="mb-4 grid grid-cols-2 gap-1.5">
+            <UButton
+              v-for="action in readerActions"
+              :key="action.key"
+              size="xs"
+              variant="soft"
+              :color="action.color || 'neutral'"
+              :icon="action.icon"
+              :label="t(action.label)"
+              @click="openAction(action)"
+            />
+          </div>
           <p v-if="doc?.title" class="mb-3 text-sm font-semibold text-highlighted">{{ doc.title }}</p>
           <nav class="space-y-0.5 text-sm" aria-label="Outline">
             <DocOutlineStatic
@@ -423,6 +571,7 @@ provide('doc:registerSectionRefresh', (fn: () => Promise<void>) => { sectionRefr
               :node="node"
               :depth="0"
               :current-id="sectionId"
+              :passed-ids="passedIds"
               @open="onOutlineOpen"
             />
           </nav>
@@ -438,6 +587,25 @@ provide('doc:registerSectionRefresh', (fn: () => Promise<void>) => { sectionRefr
       :parent-id="editorParent ?? null"
       @saved="onSaved"
     />
+
+    <!-- Reader action modal host. The body is whatever component a module
+         registered; the reader only owns the shell (title, size, gating). -->
+    <UModal
+      v-if="activeAction"
+      v-model:open="actionModalOpen"
+      :title="actionTitle"
+      :ui="{ content: activeAction.size || 'max-w-2xl' }"
+      scrollable
+    >
+      <template #body>
+        <component
+          :is="activeAction.component"
+          :doc-id="docId"
+          :section-id="sectionId"
+          :chapters="chapters"
+        />
+      </template>
+    </UModal>
   </NuxtLayout>
 </template>
 
@@ -447,5 +615,16 @@ provide('doc:registerSectionRefresh', (fn: () => Promise<void>) => { sectionRefr
    the save-outline button. */
 .base-tree-editor :deep(.mt-1) {
   display: none;
+}
+</style>
+
+<style>
+/* Reader shell (see the class toggled in the script): at `lg` the document must
+   not scroll, so only the three columns have scrollbars. */
+@media (min-width: 1024px) {
+  html.doc-reader,
+  html.doc-reader body {
+    overflow: hidden;
+  }
 }
 </style>

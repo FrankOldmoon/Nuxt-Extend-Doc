@@ -27,25 +27,29 @@ sections, with drag-and-drop editing, global header navigation sync and three
    pnpm dev                       # 主项目先跑通
    ```
 
-2. **把本模块克隆到主项目 `modules/`（一次性）.**
+2. **把本模块放到主项目 `modules/`（一次性）.**
 
    ```bash
-   cp -r <this-repo>/* <host>/modules/doc/      # 或 git clone <repo> modules/doc
+   git clone <repo> modules/doc
    ```
 
-3. **在主项目 `.env` 打开开关** — 主项目 `nuxt.config.ts` 会自动扫描 `modules/`，挂载任何设置了 `DOC_ENABLED=true` 的目录（无需 `extends.local.txt`）：
+3. **在主项目 `.env` 打开开关（两层）：** 本模块既是一个 **Nuxt layer**（提供 pages / layouts / components / i18n / server），又是一个带 `DOC_ENABLED` 开关的 Nuxt 模块：
 
    ```
+   EXTENDS_MODULES=./modules/doc
    DOC_ENABLED=true
    ```
 
-4. **用主项目启动**, 访问 `/doc`：
+   - `EXTENDS_MODULES` 让 layer 的目录被主项目合并（三栏阅读器、`/doc/:docId/:sectionId` 路由、`doc_*` 表与接口都来自这里）。
+   - `DOC_ENABLED=true` 同时启用模块入口（注入 `/doc` 首页）并让 **igclass 模块让出整站首页 `/`**（此时 `/` 由本模块的课程列表承担，igclass 保留在 `/igclass/*`）。
+
+4. **用主项目启动**, 访问 `/`（课程列表）与 `/doc/<docId>/<sectionId>`（章节阅读器）：
 
    ```bash
-   pnpm dev    # 然后再开 http://localhost:3000/doc
+   pnpm dev    # 然后再开 http://localhost:3000/
    ```
 
-启动时模块会自动：注册 Drizzle schema → 幂等迁移建表 → 注册 3 张表进通用 CRUD 与侧边菜单 → 空表灌入示例分类/文档/章节 → 重建主项目全局头部导航。
+启动时模块会自动：注册 Drizzle schema → 幂等迁移建表 → 注册 3 张表进通用 CRUD 与侧边菜单 → **灌入 IGCSE 0580 课程**（见下）→ 重建主项目全局头部导航。
 
 ---
 
@@ -154,6 +158,43 @@ modules/doc/
 ## 后台 CRUD 与菜单 / Dashboard CRUD & Menu
 
 三张表通过 `registerDashboardTable({ ..., custom: false })` 注册，主项目的通用列表/表单/详情、高级筛选、搜索、批量操作、软删除全部开箱即用。侧边菜单项自动并入共享的 `dashboard.menu` 配置。
+
+---
+
+## IGCSE 课程 / The IGCSE courses
+
+模块启动时在 `IGCSE` 分类下灌入课程（课程列表页 `/` 与 `/doc` 都列这两门）：
+
+- **IGCSE 0580 · Mathematics**（`igcse-0580`）：考纲 9 大主题 + 全部子知识点 + `📄 Past Papers · 历年真题`，2 个示范章节（C1.2 Sets、C7.1 Transformations）。
+- **IGCSE 0625 · Physics**（`igcse-0625`）：考纲 6 大主题 + 24 个子知识点 + `📄 Past Papers`，2 个示范章节（1.4 Density、4.3 Electric circuits）。**正文与真题解析均为英文**。
+
+两门课的左栏目录都是考纲本身（每个子节点是一节），末尾是 Past Papers（按年份列出已转换试卷，链接到 `/igclass/paper/<paperId>`）；中间是 Markdown 教程（支持 `#`~`######` 标题、列表、引用、代码块、图片、`$…$` 公式与原始 HTML），右侧 TOC 自动取 h1/h2/h3。正文可**嵌入真实 igclass 真题**（`igcseQuestion` 节点），学生在章节页直接作答并自动判分。
+
+数据与代码：
+
+```
+server/data/igcse0580.ts             # 由 0580 考纲 + 已导入试卷生成的目录数据
+server/database/seedIgcse0580.ts     # 幂等灌入：分类 + 课程 + 考纲章节 + Past Papers
+server/data/igcse0625.ts             # 0625 考纲目录（6 主题 / 24 子知识点）+ 已转换试卷清单
+server/database/seedIgcse0625.ts     # 幂等灌入 0625 课程（DOC_SEED_0625_FORCE=true 重建）
+app/layouts/doc-section.vue          # 阅读器三栏布局（左栏目录 + 注册表动作按钮 + modal 宿主）
+```
+> 真题内嵌（`igcseQuestion` 节点渲染器）与左栏的四个学习动作已迁到 igclass 模块：
+> `modules/igclass/components/IgclassDocQuestionEmbed.vue` 与
+> `modules/igclass/plugins/docReader.ts`（通过主项目的
+> `registerUeditorNodeRenderer` / `registerReaderAction` 扩展点注册，doc 模块本身不引用 igclass）。
+
+**内容更新**：改完种子/数据文件后，启动一次并带上对应开关即可重建：0580 用 `DOC_SEED_0580_FORCE=true`，0625 用 `DOC_SEED_0625_FORCE=true`（默认已存在则跳过）。
+
+### 在正文里嵌入真题
+
+节点形如：
+
+```json
+{ "type": "igcseQuestion", "attrs": { "code": "0580-m25-32-q20@(b)(i)", "note": "完整描述把 A 映射到 B 的变换" } }
+```
+
+`code` 是组卷 API 的 part 代码（单小问大题不带 `(x)` 标签，如 `0580-m25-22-q19`）。主项目的 ueditor 渲染器是通用的：任何 layer 都可以用 `registerUeditorNodeRenderer(type, Component)` 贡献自己的节点渲染器，主项目本身不引用任何模块。
 
 ---
 

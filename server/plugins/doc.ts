@@ -22,6 +22,8 @@ import {
 } from '~~/server/utils/dashboard/tables'
 import * as docSchema from '../database/schema'
 import { runDocMigrations } from '../database/migrate'
+import { seedIgcse0580 } from '../database/seedIgcse0580'
+import { seedIgcse0625 } from '../database/seedIgcse0625'
 import { seedMarkdownTutorial } from '../database/seedMarkdownTutorial'
 import { syncHeaderNavigation } from '../utils/syncNav'
 import {
@@ -31,11 +33,6 @@ import {
 } from '../utils/fields'
 
 const DASHBOARD_MENU_KEY = 'dashboard.menu'
-
-/** Build a Tiptap JSON doc from plain text (single paragraph) for rich content. */
-function richDoc(text: string): Record<string, unknown> {
-  return { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }
-}
 
 /** Menu entries contributed by this module (merged into the persisted menu). */
 const DOC_MENU = [
@@ -70,8 +67,9 @@ export default defineNitroPlugin(async () => {
   // 4. Merge this module's menu entries into `dashboard.menu` whitelist.
   await ensureMenu()
 
-  // 5. Seed sample data when the doc tables are empty (idempotent).
-  await seedDefaults()
+  // 5. Seed the IGCSE courses (idempotent): 0580 Mathematics and 0625 Physics.
+  await seedIgcse0580()
+  await seedIgcse0625()
 
   // (optional) Seed the Markdown tutorial series, gated by DOC_SEED_TUTORIAL=true.
   if (process.env.DOC_SEED_TUTORIAL === 'true') {
@@ -127,116 +125,5 @@ async function ensureMenu(): Promise<void> {
     }
   } catch (e) {
     console.warn('[doc] menu ensure failed (ignored):', e)
-  }
-}
-
-async function seedDefaults(): Promise<void> {
-  try {
-    const existing = await db
-      .select({ id: docSchema.docCategories.id, icon: docSchema.docCategories.icon, sortOrder: docSchema.docCategories.sortOrder })
-      .from(docSchema.docCategories)
-      .limit(50)
-    if (existing.length > 0) {
-      // Backfill: databases created before the `icon` column / ordering existed
-      // may have null icons and shuffled sort orders. Give every category a
-      // stable order + default icon so the header navigation renders properly.
-      await backfillCategories(existing)
-      return
-    }
-
-    const [gettingStarted] = await db.insert(docSchema.docCategories)
-      .values({ name: 'Getting Started', slug: 'getting-started', description: 'Learn the basics of the Doc module.', icon: 'i-lucide-rocket', sortOrder: 10 })
-      .returning({ id: docSchema.docCategories.id })
-    const [guides] = await db.insert(docSchema.docCategories)
-      .values({ name: 'Guides', slug: 'guides', description: 'Step-by-step guides.', icon: 'i-lucide-compass', sortOrder: 20 })
-      .returning({ id: docSchema.docCategories.id })
-
-    if (!gettingStarted || !guides) return
-
-    const [intro] = await db.insert(docSchema.docDocs)
-      .values({
-        title: 'Welcome to Docs', slug: 'welcome-to-docs',
-        excerpt: 'An overview of the Doc module: multi-document organisation with editable sections.',
-        icon: 'i-lucide-book-open', categoryId: gettingStarted.id,
-        sortOrder: 1, status: 'published', publishedAt: new Date()
-      })
-      .returning({ id: docSchema.docDocs.id })
-    const [structure] = await db.insert(docSchema.docDocs)
-      .values({
-        title: 'Document structure', slug: 'document-structure',
-        excerpt: 'How categories, documents and sections fit together, and how they drive the header navigation.',
-        icon: 'i-lucide-list-tree', categoryId: guides.id,
-        sortOrder: 1, status: 'published', publishedAt: new Date()
-      })
-      .returning({ id: docSchema.docDocs.id })
-
-    if (!intro || !structure) return
-
-    await db.insert(docSchema.docSections).values([
-      {
-        docId: intro.id, title: 'What is the Doc module?',
-        content: richDoc('The Doc module lets you publish multi-document technical writing. Each category groups related documents, and each document is a sequence of independently editable sections.'),
-        sortOrder: 1
-      },
-      {
-        docId: intro.id, title: 'Editing sections',
-        content: richDoc('On a document page, the left-hand outline lists every section. You can reorder sections by dragging and edit or preview each one just like a blog post.'),
-        sortOrder: 2
-      },
-      {
-        docId: structure.id, title: 'Three tables',
-        content: richDoc('doc_categories holds the top-level groups, doc_docs holds the documents, and doc_sections holds the ordered content blocks of each document.'),
-        sortOrder: 1
-      },
-      {
-        docId: structure.id, title: 'Header navigation',
-        content: richDoc('The header navigation is generated from your active categories and documents. Categories appear at the top level and their documents appear as nested children.'),
-        sortOrder: 2
-      }
-    ])
-    console.log('[doc] seeded sample categories + docs + sections')
-  } catch (e) {
-    console.warn('[doc] seed failed (ignored):', e)
-  }
-}
-
-/**
- * Idempotent backfill for databases created before the category `icon` column
- * / ordering existed. Gives every category a null icon a stable default and re-
- * assigns evenly-spaced sort orders when any two share the same value. It does
- * NOT overwrite a user-set icon, and only rewrites sort_order on a tie.
- */
-const CATEGORY_DEFAULT_ICONS = ['i-lucide-book-open', 'i-lucide-folder', 'i-lucide-compass', 'i-lucide-tag', 'i-lucide-star', 'i-lucide-box']
-
-async function backfillCategories(rows: Array<{ id: number; icon: string | null; sortOrder: number | null }>): Promise<void> {
-  try {
-    let changed = false
-
-    // Backfill null icons (never clobber explicit values).
-    for (let i = 0; i < rows.length; i++) {
-      if (rows[i].icon == null) {
-        await db.update(docSchema.docCategories)
-          .set({ icon: CATEGORY_DEFAULT_ICONS[i % CATEGORY_DEFAULT_ICONS.length] })
-          .where(eq(docSchema.docCategories.id, rows[i].id))
-        changed = true
-      }
-    }
-
-    // Re-assign even sort orders when there are ties (otherwise left as-is).
-    const orders = rows.map(r => r.sortOrder ?? 0)
-    const hasTie = new Set(orders).size !== orders.length
-    if (hasTie) {
-      const sorted = [...rows].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id)
-      for (let i = 0; i < sorted.length; i++) {
-        await db.update(docSchema.docCategories)
-          .set({ sortOrder: (i + 1) * 10 })
-          .where(eq(docSchema.docCategories.id, sorted[i].id))
-      }
-      changed = true
-    }
-
-    if (changed) console.log('[doc] backfilled category icons / ordering')
-  } catch (e) {
-    console.warn('[doc] category backfill failed (ignored):', e)
   }
 }
