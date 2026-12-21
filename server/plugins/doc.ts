@@ -19,6 +19,7 @@ import * as docSchema from '../database/schema'
 import { runDocMigrations } from '../database/migrate'
 import { seedIgcse0580 } from '../database/seedIgcse0580'
 import { seedIgcse0625 } from '../database/seedIgcse0625'
+import { seedGesp } from '../database/seedGesp'
 import { seedMarkdownTutorial } from '../database/seedMarkdownTutorial'
 import { syncHeaderNavigation } from '../utils/syncNav'
 import {
@@ -68,6 +69,7 @@ export default defineNitroPlugin(async () => {
   // 5. Seed the IGCSE courses (idempotent): 0580 Mathematics and 0625 Physics.
   await seedIgcse0580()
   await seedIgcse0625()
+  await seedGesp()
 
   // (optional) Seed the Markdown tutorial series, gated by DOC_SEED_TUTORIAL=true.
   if (process.env.DOC_SEED_TUTORIAL === 'true') {
