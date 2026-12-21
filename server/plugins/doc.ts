@@ -7,20 +7,18 @@
  *   3. Registers the `doc_categories` / `doc_docs` / `doc_sections` tables
  *      into the host's generic dashboard CRUD.
  *   4. Merges default sidebar menu entries into `dashboard.menu`.
- *   5. Seeds sample categories/docs/sections when the tables are empty.
- *   6. Rebuilds the host's `site.navigation` config value from the active doc
+ *   5. Rebuilds the host's `site.navigation` config value from the active doc
  *      categories → docs hierarchy, so the host's GLOBAL header (AppHeader)
  *      renders the doc navigation in its center. This is how the module
  *      "replaces the host header navigation" without touching host components.
+ *
+ * Course content is seeded by the module that owns it (igclass writes the
+ * `doc_*` tables on boot), so no course seed lives here.
  */
 import { eq } from 'drizzle-orm'
 import { db, schema as hostSchema, registerDrizzleSchema, registerDashboardTable } from '~~/server/sdk'
 import * as docSchema from '../database/schema'
 import { runDocMigrations } from '../database/migrate'
-import { seedIgcse0580 } from '../database/seedIgcse0580'
-import { seedIgcse0625 } from '../database/seedIgcse0625'
-import { seedGesp } from '../database/seedGesp'
-import { seedMarkdownTutorial } from '../database/seedMarkdownTutorial'
 import { syncHeaderNavigation } from '../utils/syncNav'
 import {
   docCategoryMeta,
@@ -66,18 +64,13 @@ export default defineNitroPlugin(async () => {
   // 4. Merge this module's menu entries into `dashboard.menu` whitelist.
   await ensureMenu()
 
-  // 5. Seed the IGCSE courses (idempotent): 0580 Mathematics and 0625 Physics.
-  await seedIgcse0580()
-  await seedIgcse0625()
-  await seedGesp()
-
-  // (optional) Seed the Markdown tutorial series, gated by DOC_SEED_TUTORIAL=true.
-  if (process.env.DOC_SEED_TUTORIAL === 'true') {
-    await seedMarkdownTutorial()
-  }
-
-  // 6. Rebuild the global header navigation from the doc hierarchy.
+  // 5. Rebuild the global header navigation from the doc hierarchy. Course
+  // content is seeded by the modules that own it (e.g. igclass), so refresh
+  // the navigation again shortly after boot in case they finished later.
   await syncHeaderNavigation()
+  for (const delay of [1500, 4000]) {
+    setTimeout(() => { void syncHeaderNavigation().catch(() => {}) }, delay)
+  }
 })
 
 async function ensureMenu(): Promise<void> {

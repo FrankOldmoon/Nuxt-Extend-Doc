@@ -12,8 +12,8 @@ export default defineNuxtModule({
     const moduleDir = resolver.resolve(".");
 
     nuxt.hook("pages:extend", (pages) => {
-      // The course catalogue is the site home: replace the host landing page so
-      // `/` lists the IGCSE courses, and keep the same page available at `/doc`.
+      // The doc catalogue is the site home: replace the host landing page so
+      // `/` lists the doc courses, and keep the same page available at `/doc`.
       const homeIdx = pages.findIndex(p => p.path === "/" || p.name === "index");
       if (homeIdx !== -1) pages.splice(homeIdx, 1);
       pages.push({
