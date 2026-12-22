@@ -74,6 +74,9 @@ ALTER TABLE doc_sections ADD COLUMN IF NOT EXISTS is_public boolean NOT NULL DEF
 ALTER TABLE doc_sections ADD COLUMN IF NOT EXISTS ref_section_id integer REFERENCES doc_sections(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS doc_sections_ref_idx ON doc_sections (ref_section_id);
 
+-- Upgrade path: per-section metadata (e.g. teacher narration personalization).
+ALTER TABLE doc_sections ADD COLUMN IF NOT EXISTS meta jsonb NOT NULL DEFAULT '{}';
+
 -- Reader TOC completion: blocks the signed-in reader has hovered / read.
 CREATE TABLE IF NOT EXISTS doc_reader_seen (
   user_id    integer     NOT NULL,

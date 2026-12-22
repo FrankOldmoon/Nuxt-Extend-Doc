@@ -109,6 +109,11 @@ const tocComponent = computed(() => ui.toc ?? DocToc)
 const tocOpen = ref(false)
 const drawerTocRef = ref<{ rescan?: () => void } | null>(null)
 
+const { active: playActive, setSectionMeta } = useDocPlay()
+watchEffect(() => {
+  setSectionMeta((page.value?.section as { meta?: Record<string, unknown> | null } | null)?.meta ?? null)
+})
+
 watch(tocOpen, (open) => {
   if (open) drawerTocRef.value?.rescan?.()
 })
@@ -122,7 +127,7 @@ watch(tocOpen, (open) => {
 
   <div v-else-if="page" class="lg:h-full lg:min-h-0">
     <!-- Mobile only: open the layout's directory drawer + this page's TOC drawer -->
-    <div class="mb-4 flex items-center justify-between gap-3 lg:hidden">
+    <div v-if="!playActive" class="mb-4 flex items-center justify-between gap-3 lg:hidden">
       <UButton
         color="neutral"
         variant="soft"
@@ -173,7 +178,7 @@ watch(tocOpen, (open) => {
         </div>
 
         <!-- Section pager (prev / next section within the doc) -->
-        <nav v-if="page.prev || page.next" class="mt-6 grid gap-4 border-t border-default pt-6 sm:grid-cols-2">
+        <nav v-if="!playActive && (page.prev || page.next)" class="mt-6 grid gap-4 border-t border-default pt-6 sm:grid-cols-2">
           <UButton v-if="page.prev" :to="`/doc/${docId}/${page.prev.id}`" color="neutral" variant="soft" class="justify-start">
             <div class="flex items-center gap-2">
               <UIcon name="i-lucide-arrow-left" class="size-4 shrink-0" />
@@ -199,7 +204,7 @@ watch(tocOpen, (open) => {
            `doc-reader-right` is a generic hook a theme module may style. -->
       <aside class="doc-reader-right hidden lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:py-8">
         <!-- Section controls (editors only): always visible above “On this page” -->
-        <div v-if="canEdit" class="mb-4 shrink-0 space-y-3 rounded-xl border border-default bg-(--ui-bg-elevated) p-3">
+        <div v-if="canEdit && !playActive" class="mb-4 shrink-0 space-y-3 rounded-xl border border-default bg-(--ui-bg-elevated) p-3">
           <div v-if="sectionRef && refSourceTo" class="space-y-1">
             <p class="flex items-center gap-1.5 text-sm font-medium text-highlighted">
               <UIcon name="i-lucide-link" class="size-4 text-primary" />
@@ -252,7 +257,7 @@ watch(tocOpen, (open) => {
 
         <!-- Inline panels contributed by modules (e.g. igclass user stats),
              shown above the "On this page" TOC. -->
-        <div v-if="isLoggedIn && readerPanels.length" class="mb-4 shrink-0 space-y-3">
+        <div v-if="isLoggedIn && readerPanels.length && !playActive" class="mb-4 shrink-0 space-y-3">
           <component
             :is="panel.component"
             v-for="panel in readerPanels"

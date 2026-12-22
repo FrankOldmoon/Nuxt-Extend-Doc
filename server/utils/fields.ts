@@ -83,6 +83,7 @@ export const docSectionMeta: TableMeta = {
     { key: 'refSectionId', label: 'Reference section', type: 'number', nullable: true, showInForm: true, showInTable: false, showInDetail: true, editable: true, helpText: 'Optional source section id. When set, this row is a read-only reference whose title/content/visibility come from the source section.' },
     { key: 'title', label: 'Title', type: 'text', nullable: false, showInForm: true, showInTable: true, showInDetail: true, editable: true, validation: { required: true, maxLength: 255 } },
     { key: 'content', label: 'Content', type: 'richEditor', nullable: true, showInForm: true, showInTable: false, showInDetail: true, editable: true, widthClass: 'w-48' },
+    { key: 'meta', label: 'Meta (JSON)', type: 'json', nullable: true, showInForm: true, showInTable: false, showInDetail: true, editable: true, helpText: 'Section metadata, e.g. narration personalization stored as {"narration": {...}}.' },
     { key: 'sortOrder', label: 'Sort order', type: 'number', nullable: false, showInForm: true, showInTable: true, showInDetail: true, editable: true },
     { key: 'isActive', label: 'Active', type: 'boolean', nullable: false, showInForm: true, showInTable: true, showInDetail: true, editable: true },
     { key: 'isPublic', label: 'Public', type: 'boolean', nullable: false, showInForm: true, showInTable: true, showInDetail: true, editable: true, helpText: 'Readable by anonymous (non-logged-in) visitors.' },

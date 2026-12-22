@@ -459,6 +459,12 @@ const readerBootstrap = useAsyncData(
 // mode's `dark`) and drops it again when the reader is left.
 useHead({ htmlAttrs: { class: 'doc-reader' } })
 
+// ---- Fullscreen teacher playback (driven from the TOC play button) ----
+const { active: playActive, exitPlay, dispose: disposeDocPlay } = useDocPlay()
+watch(() => route.fullPath, () => {
+  if (playActive.value) exitPlay()
+})
+
 // `overflow: hidden` only stops the reader from scrolling the page; anything
 // that scrolls it programmatically (a stray `scrollIntoView`, scroll
 // restoration after a reload) would still hide the header with no way to
@@ -471,15 +477,21 @@ onMounted(() => {
   pinDocument()
   window.addEventListener('scroll', pinDocument, { passive: true })
 })
-onBeforeUnmount(() => window.removeEventListener('scroll', pinDocument))
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', pinDocument)
+  disposeDocPlay()
+})
 </script>
 
 <template>
   <NuxtLayout name="default">
     <!-- Reader shell: from `lg` up the page itself never scrolls — each of the
          three columns is its own scroll box (directory / article / TOC). -->
-    <UContainer class="lg:h-[calc(100dvh-var(--ui-header-height,56px))] lg:overflow-hidden lg:py-0">
-      <div class="grid grid-cols-1 gap-8 py-8 lg:h-full lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-6 lg:py-0">
+    <UContainer class="doc-play-shell lg:h-[calc(100dvh-var(--ui-header-height,56px))] lg:overflow-hidden lg:py-0">
+      <div
+        class="grid grid-cols-1 gap-8 py-8 lg:h-full lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-6 lg:py-0"
+        :class="{ 'doc-play-grid': playActive }"
+      >
         <!-- Left: persistent outline (own scroll box). `doc-reader-left` is a
              generic hook a theme module may style; the reader itself stays plain. -->
         <aside class="doc-reader-left hidden lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:py-8 lg:pr-2">
@@ -706,6 +718,8 @@ onBeforeUnmount(() => window.removeEventListener('scroll', pinDocument))
         />
       </template>
     </UModal>
+
+    <AppDocPlayHud />
   </NuxtLayout>
 </template>
 
@@ -726,5 +740,178 @@ onBeforeUnmount(() => window.removeEventListener('scroll', pinDocument))
   html.doc-reader body {
     overflow: hidden;
   }
+}
+
+/* ─────────────────────────────────────────────────────────
+   Teacher playback mode (TOC play button)
+   Fullscreen reading surface: center article + right TOC,
+   hidden left directory/header/footer, enlarged type and
+   heading pages with giant vertical spacing.
+   ───────────────────────────────────────────────────────── */
+html.doc-play-mode {
+  overflow: hidden;
+}
+
+html.doc-play-mode .doc-play-layout > main {
+  padding: 0 !important;
+}
+
+html.doc-play-mode .doc-play-shell {
+  max-width: 100% !important;
+  height: 100dvh !important;
+  padding-left: 2.25rem;
+  padding-right: 1.5rem;
+}
+
+html.doc-play-mode .doc-reader-left {
+  display: none !important;
+}
+
+@media (min-width: 1024px) {
+  /* The left outline column is hidden in play mode, so let the centre column
+     take the whole shell width; the TOC lives at the far right of the page. */
+  html.doc-play-mode .doc-play-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 0;
+  }
+}
+
+html.doc-play-mode .doc-reader-right {
+  padding-top: 1rem;
+  padding-bottom: 1.5rem;
+}
+
+html.doc-play-mode .doc-article {
+  max-width: 78rem;
+  padding-top: 2rem;
+  padding-bottom: 18rem;
+  scroll-padding-top: 28px;
+  font-size: 1.5rem;
+  line-height: 1.9;
+}
+
+html.doc-play-mode .doc-article header {
+  display: flex;
+  min-height: 66vh;
+  flex-direction: column;
+  justify-content: center;
+  padding-bottom: 3rem;
+}
+
+html.doc-play-mode .doc-article h1 {
+  margin-bottom: 1.5rem;
+  font-size: 3.1rem;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+html.doc-play-mode .doc-article h2,
+html.doc-play-mode .doc-article h3 {
+  margin-top: 88vh !important;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  scroll-margin-top: 36px;
+}
+
+html.doc-play-mode .doc-article h2 {
+  font-size: 2.4rem;
+  line-height: 1.35;
+}
+
+html.doc-play-mode .doc-article h3 {
+  font-size: 2rem;
+  line-height: 1.4;
+}
+
+html.doc-play-mode .doc-article p,
+html.doc-play-mode .doc-article li {
+  font-size: 1.5rem;
+  line-height: 1.9;
+}
+
+html.doc-play-mode .doc-article .doc-section-body,
+html.doc-play-mode .doc-article .umo-editor-render,
+html.doc-play-mode .doc-article .umo-editor {
+  font-size: 1.5rem;
+  line-height: 1.9;
+}
+
+html.doc-play-mode .doc-article .doc-embed-question {
+  font-size: 1.15rem;
+  line-height: 1.7;
+}
+
+html.doc-play-mode .doc-article .doc-heading-anchor::after {
+  display: none;
+}
+
+html.doc-play-mode .doc-article blockquote {
+  font-size: 1.4rem;
+}
+
+html.doc-play-mode .doc-article pre,
+html.doc-play-mode .doc-article code {
+  font-size: 1.05rem;
+}
+
+/* Current narration block / heading highlight */
+.doc-play-focus {
+  position: relative;
+  border-radius: 14px;
+  outline: 3px solid color-mix(in srgb, var(--ui-primary, #6366f1) 72%, white);
+  outline-offset: 8px;
+  background-color: color-mix(in srgb, var(--ui-primary, #6366f1) 9%, transparent);
+  box-shadow:
+    0 0 0 10px color-mix(in srgb, var(--ui-primary, #6366f1) 7%, transparent),
+    0 18px 50px -20px color-mix(in srgb, var(--ui-primary, #6366f1) 55%, transparent);
+  transition: background-color 0.35s ease, box-shadow 0.35s ease, outline-color 0.35s ease;
+}
+
+.doc-play-focus-heading {
+  border-radius: 12px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ui-primary, #6366f1) 18%, transparent),
+    transparent 78%
+  );
+  box-shadow: 0 8px 0 -5px var(--ui-primary, #6366f1);
+  transition: background 0.35s ease, box-shadow 0.35s ease;
+}
+
+/* Simulated teacher mouse pointer */
+.doc-play-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 95;
+  width: 28px;
+  height: 28px;
+  pointer-events: none;
+  /* The play engine animates the pointer frame-by-frame; avoid a CSS transition on top of it. */
+  transition: none;
+  filter: drop-shadow(0 6px 10px rgba(15, 23, 42, 0.32));
+  will-change: transform;
+}
+
+.doc-play-cursor::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  left: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 2px solid var(--ui-primary, #6366f1);
+  opacity: 0;
+}
+
+.doc-play-cursor.is-clicking::after {
+  animation: doc-play-click 0.68s ease-out;
+}
+
+@keyframes doc-play-click {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  70% { transform: scale(2.4); opacity: 0.28; }
+  100% { transform: scale(3.2); opacity: 0; }
 }
 </style>

@@ -32,6 +32,8 @@ export interface DocSectionPage {
     id: number
     title: string
     content: Record<string, unknown> | null
+    /** Section metadata (e.g. teacher narration personalization). */
+    meta: Record<string, unknown> | null
     /** Whether this section is readable by anonymous (non-logged-in) visitors. */
     isPublic: boolean
     /** Set when this section is a read-only reference to a source section. */
@@ -84,6 +86,7 @@ export default defineEventHandler(async (event): Promise<DocSectionPage> => {
       id: docSections.id,
       title: docSections.title,
       content: docSections.content,
+      meta: docSections.meta,
       sortOrder: docSections.sortOrder,
       isPublic: docSections.isPublic,
       refSectionId: docSections.refSectionId
@@ -154,7 +157,14 @@ export default defineEventHandler(async (event): Promise<DocSectionPage> => {
       icon: doc.icon,
       category: doc.categoryId ? { id: doc.categoryId, name: doc.categoryName ?? '', slug: doc.categorySlug ?? '' } : null
     },
-    section: { id: section.id, title: section.title, content: sectionContent, isPublic, ref: refInfo },
+    section: {
+      id: section.id,
+      title: section.title,
+      content: sectionContent,
+      meta: (section as { meta?: Record<string, unknown> | null }).meta ?? null,
+      isPublic,
+      ref: refInfo
+    },
     sections: outlineView,
     prev: prev ? { id: prev.id, title: prev.title } : null,
     next: next ? { id: next.id, title: next.title } : null

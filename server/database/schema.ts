@@ -93,7 +93,9 @@ export const docSections = pgTable('doc_sections',
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     // Version history — array of snapshots (newest first) captured on each
     // update that touches title/content. See `features.versions` in fields.ts.
-    versions: jsonb('versions').$type<SectionVersion[]>().default([]).notNull()
+    versions: jsonb('versions').$type<SectionVersion[]>().default([]).notNull(),
+    // Section metadata (e.g. teacher narration personalization for the TOC play mode).
+    meta: jsonb('meta').$type<Record<string, unknown>>().default({}).notNull()
   },
   (t) => [
     index('doc_sections_doc_idx').on(t.docId),
