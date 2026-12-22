@@ -16,6 +16,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm'
 import { db, getSessionUser, roleCanTableAction } from '~~/server/sdk'
 import { createError } from 'h3'
 import { docCategories, docDocs, docSections } from '../../../../database/schema'
+import { resolveSectionRefs } from '../../../../utils/sectionRefs'
 import { buildSectionTree, dfsFlatten, stripTree } from '../../../../utils/outline'
 import type { DocSectionOutline, OutlineNode } from '../../../../utils/outline'
 
@@ -33,6 +34,8 @@ export interface DocSectionPage {
     content: Record<string, unknown> | null
     /** Whether this section is readable by anonymous (non-logged-in) visitors. */
     isPublic: boolean
+    /** Set when this section is a read-only reference to a source section. */
+    ref: { docId: number, sectionId: number, docTitle: string } | null
   }
   /** Nested outline (up to 3 levels) of active sections in this doc. */
   sections: DocSectionOutline[]
@@ -76,26 +79,62 @@ export default defineEventHandler(async (event): Promise<DocSectionPage> => {
   }
 
   // The requested section (active, belongs to the doc).
-  const [section] = await db
-    .select({ id: docSections.id, title: docSections.title, content: docSections.content, sortOrder: docSections.sortOrder, isPublic: docSections.isPublic })
+  const [sectionRow] = await db
+    .select({
+      id: docSections.id,
+      title: docSections.title,
+      content: docSections.content,
+      sortOrder: docSections.sortOrder,
+      isPublic: docSections.isPublic,
+      refSectionId: docSections.refSectionId
+    })
     .from(docSections)
     .where(and(eq(docSections.id, sectionId), eq(docSections.docId, doc.id), eq(docSections.isActive, true), isNull(docSections.deletedAt)))
     .limit(1)
 
-  if (!section) {
+  if (!sectionRow) {
     throw createError({ statusCode: 404, statusMessage: 'Section not found' })
   }
 
+  const [section] = await resolveSectionRefs([sectionRow], { withContent: true })
   const isPublic = section.isPublic !== false
   // Only send the body when the section is public or the requester may edit.
-  const sectionContent = (isPublic || canEdit) ? section.content : null
+  const sectionContent = (isPublic || canEdit) ? (section.content ?? null) : null
+
+  let refInfo: { docId: number, sectionId: number, docTitle: string } | null = null
+  if (section.ref) {
+    const [sourceDoc] = await db
+      .select({ id: docDocs.id, title: docDocs.title })
+      .from(docDocs)
+      .where(eq(docDocs.id, section.ref.docId))
+      .limit(1)
+    refInfo = {
+      docId: section.ref.docId,
+      sectionId: section.ref.sectionId,
+      docTitle: sourceDoc?.title ?? ''
+    }
+  }
 
   // Ordered outline of all active sections in this doc.
-  const allSections = await db
-    .select({ id: docSections.id, title: docSections.title, parentId: docSections.parentId, sortOrder: docSections.sortOrder })
+  const localSections = await db
+    .select({
+      id: docSections.id,
+      title: docSections.title,
+      parentId: docSections.parentId,
+      sortOrder: docSections.sortOrder,
+      refSectionId: docSections.refSectionId
+    })
     .from(docSections)
     .where(and(eq(docSections.docId, doc.id), eq(docSections.isActive, true), isNull(docSections.deletedAt)))
     .orderBy(asc(docSections.sortOrder), asc(docSections.id))
+
+  const resolvedOutline = await resolveSectionRefs(localSections)
+  const allSections = resolvedOutline.map(row => ({
+    id: row.id,
+    title: row.title,
+    parentId: row.parentId,
+    ref: row.brokenRef ? null : row.ref
+  }))
 
   // Build the nested outline (up to 3 levels) from the flat list + pre-order
   // neighbors for the prev/next pager (shared helpers, see utils/outline.ts).
@@ -115,7 +154,7 @@ export default defineEventHandler(async (event): Promise<DocSectionPage> => {
       icon: doc.icon,
       category: doc.categoryId ? { id: doc.categoryId, name: doc.categoryName ?? '', slug: doc.categorySlug ?? '' } : null
     },
-    section: { id: section.id, title: section.title, content: sectionContent, isPublic },
+    section: { id: section.id, title: section.title, content: sectionContent, isPublic, ref: refInfo },
     sections: outlineView,
     prev: prev ? { id: prev.id, title: prev.title } : null,
     next: next ? { id: next.id, title: next.title } : null

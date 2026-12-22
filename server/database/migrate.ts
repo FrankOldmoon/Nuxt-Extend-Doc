@@ -70,6 +70,10 @@ ALTER TABLE doc_sections ADD COLUMN IF NOT EXISTS versions jsonb NOT NULL DEFAUL
 -- Upgrade path: per-section public/anonymous readability switch.
 ALTER TABLE doc_sections ADD COLUMN IF NOT EXISTS is_public boolean NOT NULL DEFAULT true;
 
+-- Upgrade path: read-only reference to another section (title/content resolve from source).
+ALTER TABLE doc_sections ADD COLUMN IF NOT EXISTS ref_section_id integer REFERENCES doc_sections(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS doc_sections_ref_idx ON doc_sections (ref_section_id);
+
 -- Reader TOC completion: blocks the signed-in reader has hovered / read.
 CREATE TABLE IF NOT EXISTS doc_reader_seen (
   user_id    integer     NOT NULL,

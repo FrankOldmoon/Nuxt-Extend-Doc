@@ -76,6 +76,9 @@ export const docSections = pgTable('doc_sections',
     // Optional parent section → nested outline. Supports up to 3 levels
     // (root section → child → grandchild). Null = a top-level section.
     parentId: integer('parent_id').references((): any => docSections.id, { onDelete: 'set null' }),
+    // Optional source section → this row becomes a read-only reference whose
+    // title / content / visibility resolve from the source section at read time.
+    refSectionId: integer('ref_section_id').references((): any => docSections.id, { onDelete: 'set null' }),
     // Section title (used in the left-hand outline + as an h2 in the body).
     title: varchar('title', { length: 255 }).notNull(),
     // Section body — stored as a Tiptap JSON document (jsonb).
@@ -95,6 +98,7 @@ export const docSections = pgTable('doc_sections',
   (t) => [
     index('doc_sections_doc_idx').on(t.docId),
     index('doc_sections_parent_idx').on(t.parentId),
+    index('doc_sections_ref_idx').on(t.refSectionId),
     index('doc_sections_doc_sort_idx').on(t.docId, t.sortOrder)
   ]
 )

@@ -7,6 +7,8 @@
 export interface DocSectionOutline {
   id: number
   title: string
+  /** Present when this row is a read-only reference to a source section. */
+  ref?: { docId: number, sectionId: number } | null
   /** Children nested up to 3 levels (child sections). */
   children?: DocSectionOutline[]
 }
@@ -16,6 +18,7 @@ export interface OutlineNode {
   id: number
   title: string
   parentId: number | null
+  ref?: { docId: number, sectionId: number } | null
   children?: OutlineNode[]
 }
 
@@ -24,9 +27,11 @@ export interface OutlineNode {
  * A node is only nested when its parent would keep the depth within 3 levels;
  * otherwise it is promoted to a root.
  */
-export function buildSectionTree(rows: Array<{ id: number; title: string; parentId: number | null }>): OutlineNode[] {
+export function buildSectionTree(rows: Array<{ id: number; title: string; parentId: number | null; ref?: { docId: number, sectionId: number } | null }>): OutlineNode[] {
   const byId = new Map<number, OutlineNode>()
-  for (const s of rows) byId.set(s.id, { id: s.id, title: s.title, parentId: s.parentId, children: [] })
+  for (const s of rows) {
+    byId.set(s.id, { id: s.id, title: s.title, parentId: s.parentId, ...(s.ref ? { ref: s.ref } : {}), children: [] })
+  }
 
   const roots: OutlineNode[] = []
   for (const node of byId.values()) {

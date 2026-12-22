@@ -29,6 +29,8 @@ const { canEdit } = useUserDocsPermission()
 
 const doc = computed(() => page.value?.doc ?? null)
 const section = computed(() => page.value?.section ?? null)
+const sectionRef = computed(() => page.value?.section?.ref ?? null)
+const refSourceTo = computed(() => (sectionRef.value ? `/doc/${sectionRef.value.docId}/${sectionRef.value.sectionId}` : null))
 
 const readingTime = computed(() => docReadingTime(section.value?.content))
 
@@ -146,6 +148,14 @@ watch(tocOpen, (open) => {
               <UIcon :name="doc.icon || 'i-lucide-file-text'" class="size-4 text-primary" />
               <span class="rounded-full bg-(--ui-bg-elevated) px-2.5 py-0.5">{{ doc.category.name }}</span>
             </NuxtLink>
+            <NuxtLink
+              v-if="sectionRef && refSourceTo"
+              :to="refSourceTo"
+              class="inline-flex items-center gap-1 rounded-full bg-(--ui-bg-elevated) px-2.5 py-0.5 text-xs text-dimmed hover:text-primary"
+            >
+              <UIcon name="i-lucide-link" class="size-3.5" />
+              {{ t('doc.detail.refFrom', { title: sectionRef.docTitle || sectionRef.sectionId }) }}
+            </NuxtLink>
           </div>
           <h1 class="text-3xl font-bold tracking-tight text-highlighted">{{ section?.title }}</h1>
         </header>
@@ -190,7 +200,20 @@ watch(tocOpen, (open) => {
       <aside class="doc-reader-right hidden lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:py-8">
         <!-- Section controls (editors only): always visible above “On this page” -->
         <div v-if="canEdit" class="mb-4 shrink-0 space-y-3 rounded-xl border border-default bg-(--ui-bg-elevated) p-3">
-          <div class="flex items-start justify-between gap-3">
+          <div v-if="sectionRef && refSourceTo" class="space-y-1">
+            <p class="flex items-center gap-1.5 text-sm font-medium text-highlighted">
+              <UIcon name="i-lucide-link" class="size-4 text-primary" />
+              {{ t('doc.detail.refBadge') }}
+            </p>
+            <p class="text-xs text-dimmed">
+              {{ t('doc.detail.refNotice', { title: sectionRef.docTitle || sectionRef.sectionId }) }}
+            </p>
+            <NuxtLink :to="refSourceTo" class="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+              <UIcon name="i-lucide-external-link" class="size-3.5" />
+              {{ sectionRef.docTitle || `#${sectionRef.docId}` }}
+            </NuxtLink>
+          </div>
+          <div v-else class="flex items-start justify-between gap-3">
             <div class="min-w-0">
               <p class="text-sm font-medium text-highlighted">{{ t('doc.detail.access') }}</p>
               <p class="text-xs text-dimmed">{{ t('doc.detail.accessHint') }}</p>
@@ -210,10 +233,10 @@ watch(tocOpen, (open) => {
               color="primary"
               variant="soft"
               class="w-full justify-center"
-              :label="t('doc.detail.editSection')"
+              :label="sectionRef ? t('doc.detail.editSource') : t('doc.detail.editSection')"
               @click="openEditor(sectionId)"
             />
-            <div class="mt-2">
+            <div v-if="!sectionRef" class="mt-2">
               <BaseVersionHistoryModal
                 table="docSections"
                 :id="sectionId"

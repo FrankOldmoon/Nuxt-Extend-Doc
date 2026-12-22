@@ -16,6 +16,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm'
 import { db, getSessionUser, roleCanTableAction } from '~~/server/sdk'
 import { createError } from 'h3'
 import { docDocs, docSections } from '../../../../database/schema'
+import { resolveSectionRefs } from '../../../../utils/sectionRefs'
 import { buildSectionTree } from '../../../../utils/outline'
 import type { OutlineNode } from '../../../../utils/outline'
 
@@ -65,14 +66,16 @@ export default defineEventHandler(async (event): Promise<{ chapters: DocChapterQ
       title: docSections.title,
       parentId: docSections.parentId,
       content: docSections.content,
-      isPublic: docSections.isPublic
+      isPublic: docSections.isPublic,
+      refSectionId: docSections.refSectionId
     })
     .from(docSections)
     .where(and(eq(docSections.docId, doc.id), eq(docSections.isActive, true), isNull(docSections.deletedAt)))
     .orderBy(asc(docSections.sortOrder), asc(docSections.id))
 
+  const resolvedRows = await resolveSectionRefs(rows, { withContent: true })
   const codesById = new Map<number, string[]>()
-  for (const row of rows) {
+  for (const row of resolvedRows) {
     if (!canEdit && row.isPublic === false) continue
     const codes: string[] = []
     collectQuestionCodes(row.content, codes)
@@ -80,7 +83,7 @@ export default defineEventHandler(async (event): Promise<{ chapters: DocChapterQ
   }
 
   // Build the same nested outline the reader shows, then attach the codes.
-  const tree = buildSectionTree(rows.filter(row => codesById.has(row.id)))
+  const tree = buildSectionTree(resolvedRows.filter(row => codesById.has(row.id)))
   const toChapter = (node: OutlineNode): DocChapterQuestions => ({
     sectionId: node.id,
     title: node.title,

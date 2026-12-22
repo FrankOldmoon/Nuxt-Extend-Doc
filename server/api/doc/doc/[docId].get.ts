@@ -17,6 +17,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm'
 import { db } from '~~/server/sdk'
 import { createError } from 'h3'
 import { docCategories, docDocs, docSections } from '../../../database/schema'
+import { resolveSectionRefs } from '../../../utils/sectionRefs'
 import { buildSectionTree, stripTree } from '../../../utils/outline'
 import type { DocSectionOutline } from '../../../utils/outline'
 
@@ -60,11 +61,25 @@ export default defineEventHandler(async (event): Promise<DocOutline> => {
     throw createError({ statusCode: 404, statusMessage: 'Document is not published' })
   }
 
-  const allSections = await db
-    .select({ id: docSections.id, title: docSections.title, parentId: docSections.parentId, sortOrder: docSections.sortOrder })
+  const localSections = await db
+    .select({
+      id: docSections.id,
+      title: docSections.title,
+      parentId: docSections.parentId,
+      sortOrder: docSections.sortOrder,
+      refSectionId: docSections.refSectionId
+    })
     .from(docSections)
     .where(and(eq(docSections.docId, doc.id), eq(docSections.isActive, true), isNull(docSections.deletedAt)))
     .orderBy(asc(docSections.sortOrder), asc(docSections.id))
+
+  const resolved = await resolveSectionRefs(localSections)
+  const allSections = resolved.map(row => ({
+    id: row.id,
+    title: row.title,
+    parentId: row.parentId,
+    ref: row.brokenRef ? null : row.ref
+  }))
 
   return {
     doc: {

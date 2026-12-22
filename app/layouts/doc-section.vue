@@ -20,9 +20,16 @@ interface FlatNode {
 }
 
 /** Mirror of the outline shape returned by the layout outline endpoint. */
-interface OutlineNode { id: number; title: string; children?: OutlineNode[] }
+interface OutlineNode {
+  id: number
+  title: string
+  /** Present on read-only reference sections: the canonical source location. */
+  ref?: { docId: number, sectionId: number } | null
+  children?: OutlineNode[]
+}
 
 const route = useRoute()
+const router = useRouter()
 const { t } = useI18n()
 const toast = useToast()
 
@@ -183,11 +190,50 @@ const editorOpen = ref(false)
 const editorItem = ref<Record<string, unknown> | null>(null)
 const editorParent = ref<number | null | undefined>(undefined)
 
+function findOutlineNode(nodes: OutlineNode[], id: number): OutlineNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node
+    if (node.children?.length) {
+      const found = findOutlineNode(node.children, id)
+      if (found) return found
+    }
+  }
+  return null
+}
+
 function openEdit(id?: number) {
-  editorItem.value = { id: id ?? sectionId.value }
+  const targetId = id ?? sectionId.value
+  // Reference sections are read-only: jump to the source section and open its editor.
+  const node = findOutlineNode(outline.value as unknown as OutlineNode[], targetId)
+  if (node?.ref) {
+    void navigateTo(`/doc/${node.ref.docId}/${node.ref.sectionId}?edit=1`)
+    return
+  }
+  editorItem.value = { id: targetId }
   editorParent.value = undefined
   editorOpen.value = true
 }
+
+// Arriving at a source section from a reference page (`?edit=1`) opens the
+// editor automatically, then drops the query flag so refreshes stay clean.
+watch(
+  [() => route.query.edit, sectionId, outline],
+  () => {
+    if (!import.meta.client) return
+    if (String(route.query.edit ?? '') !== '1' || !canEdit.value) return
+    if (!outline.value.length) return
+    const targetId = sectionId.value
+    openEdit(targetId)
+    // Only clear the flag when the editor opened here; reference targets
+    // navigate to their source page and keep `?edit=1` for that page.
+    if (editorOpen.value) {
+      const rest = { ...route.query }
+      delete rest.edit
+      router.replace({ path: route.path, query: rest, hash: route.hash })
+    }
+  },
+  { immediate: true }
+)
 
 async function onSaved(record: Record<string, unknown>) {
   if (pendingPlaceholder.value) {
