@@ -13,6 +13,12 @@
  * per-question status comes from the host's reader-progress contract, so this
  * component stays free of any knowledge about who grades a question.
  */
+import {
+  readHeadingHash,
+  scrollToHeading,
+  setHeadingHash
+} from '~~/app/utils/headingAnchor'
+
 interface TocHeading { id: string, text: string, level: 1 | 2 | 3, codes: string[] }
 
 const props = withDefaults(defineProps<{
@@ -25,8 +31,26 @@ const props = withDefaults(defineProps<{
 }>(), { container: '.doc-article', json: null, title: null })
 
 const { t } = useI18n()
+const toast = useToast()
 const { isLoggedIn } = useAuth()
 const { progress } = useReaderProgress()
+const route = useRoute()
+const sectionKey = computed(() => `${String(route.params.docId ?? '')}:${String(route.params.sectionId ?? '')}`)
+const completion = useReaderHeadingCompletion({
+  container: () => props.container,
+  sectionKey: () => sectionKey.value,
+  json: () => props.json,
+  title: () => props.title,
+  progress: () => progress.value,
+  onHeadingDone: (headingId) => {
+    const heading = headings.value.find(h => h.id === headingId)
+    toast.add({
+      title: t('doc.detail.headingDone', { title: heading?.text || '' }),
+      color: 'success',
+      icon: 'i-lucide-circle-check-big'
+    })
+  }
+})
 
 // ---- Data-driven headings (works during SSR) ----
 /** Headings in document order; questions land under the nearest one above. */
@@ -72,7 +96,7 @@ const dataHeadings = computed<TocHeading[]>(() => {
   } else if (out.length) {
     out[0]!.codes.unshift(...lead)
   }
-  return out
+  return out.map((h, i) => ({ ...h, id: `heading-${i + 1}` }))
 })
 
 // ---- DOM-scanned headings (client only) ----
@@ -82,8 +106,8 @@ const activeId = ref('')
 let rootEl: HTMLElement | null = null
 let observer: IntersectionObserver | null = null
 
-function slugify(text: string, index: number): string {
-  return `doc-toc-${index}-${text.toLowerCase().replace(/\s+/g, '-').replace(/[^\w\u4e00-\u9fa5-]/g, '').slice(0, 60) || index}`
+function headingId(index: number): string {
+  return `doc-heading-${index + 1}`
 }
 
 function scanDom() {
@@ -95,12 +119,14 @@ function scanDom() {
   nodes.forEach((node, i) => {
     const el = node as HTMLElement
     const level = Number(el.tagName[1]) as 1 | 2 | 3
-    const id = slugify((el.textContent || '').trim(), i)
+    const text = (el.textContent || '').trim()
+    const id = headingId(i)
     el.id = id
     el.style.scrollMarginTop = 'calc(var(--ui-header-height, 56px) + 24px)'
-    list.push({ id, text: (el.textContent || '').trim(), level, codes: [] })
+    list.push({ id, text, level, codes: [] })
   })
   domHeadings.value = list
+  completion.refresh()
 
   observer?.disconnect()
   if (list.length === 0) return
@@ -114,44 +140,62 @@ function scanDom() {
     { rootMargin: '-80px 0px -60% 0px', threshold: 0 }
   )
   for (const h of list) {
-    const el = rootEl.querySelector(`#${h.id}`) || document.getElementById(h.id)
+    const el = document.getElementById(h.id)
     if (el) observer.observe(el)
   }
 }
 
 function onClick(id: string) {
   activeId.value = id
-  const el = document.getElementById(id)
-  if (!el) return
-  // From `lg` up the article is its own scroll box and the page itself must not
-  // move (the header stays put), so only that box scrolls: `scrollIntoView`
-  // would also scroll the overflow-hidden document, hiding the header with no
-  // way to scroll back.
-  const box = rootEl ?? document.querySelector<HTMLElement>(props.container)
-  if (box && /auto|scroll/.test(getComputedStyle(box).overflowY)) {
-    const top = box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 16
-    box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
-    return
-  }
-  el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  completion.markHeadingSeen(id)
+  setHeadingHash(id, 'replace')
+  scrollToHeading(id, 'smooth')
+}
+
+let initialHashPending = true
+function scrollToHash(behavior: ScrollBehavior = 'auto') {
+  if (import.meta.server) return
+  const id = readHeadingHash()
+  if (!id) return
+  if (scrollToHeading(id, behavior)) activeId.value = id
+}
+function onHashChange() {
+  scrollToHash('smooth')
 }
 
 // Recompute once the (async) rendered bodies have appeared.
 async function retryScan(count = 0) {
   const hasEls = !!document.querySelector(`${props.container} h1, ${props.container} h2, ${props.container} h3`)
-  if (hasEls || count > 20) { scanDom(); return }
+  if (hasEls || count > 20) {
+    scanDom()
+    if (initialHashPending) {
+      initialHashPending = false
+      // Wait one paint so the article has its final layout before scrolling.
+      setTimeout(() => scrollToHash('auto'), 60)
+    }
+    return
+  }
   setTimeout(() => retryScan(count + 1), 250)
 }
 
 function onResize() { scanDom() }
 
+watch(() => [props.json, props.title], () => {
+  initialHashPending = true
+  nextTick(() => retryScan())
+})
+
 onMounted(() => {
   retryScan()
   window.addEventListener('resize', onResize)
+  window.addEventListener('hashchange', onHashChange)
+  window.addEventListener('popstate', onHashChange)
 })
 onBeforeUnmount(() => {
   observer?.disconnect()
   window.removeEventListener('resize', onResize)
+  window.removeEventListener('hashchange', onHashChange)
+  window.removeEventListener('popstate', onHashChange)
 })
 
 // Use data-precomputed headings on SSR; fall back to DOM-scanned on client.
@@ -170,37 +214,53 @@ const headings = computed<TocHeading[]>(() => {
   })
 })
 
-// ---- Progress (only headings that contain questions can be completed) ----
-const tracked = computed(() => headings.value.filter(h => h.codes.length > 0))
-const doneHeadings = computed(() => tracked.value.filter(h => readerNodeDone(progress.value, h.codes)).length)
-const totalHeadings = computed(() => tracked.value.length)
+// ---- Progress: heading + every block below it read/answered ----
+const doneHeadings = computed(() => headings.value.filter(h => completion.isHeadingDone(h.id)).length)
+const totalHeadings = computed(() => headings.value.length)
 const progressPercent = computed(() => (totalHeadings.value ? Math.round((doneHeadings.value / totalHeadings.value) * 100) : 0))
 const allDone = computed(() => totalHeadings.value > 0 && doneHeadings.value === totalHeadings.value)
+
+const sectionCompletion = useState<Record<string, boolean>>('doc:reader-section-done', () => ({}))
+watch(allDone, (done) => {
+  const sid = Number(route.params.sectionId)
+  if (!Number.isSafeInteger(sid) || sid <= 0) return
+  const key = String(sid)
+  if (!!sectionCompletion.value[key] === done) return
+  sectionCompletion.value = { ...sectionCompletion.value, [key]: done }
+}, { immediate: true })
 
 defineExpose({ rescan: scanDom })
 </script>
 
 <template>
   <nav class="toc" aria-label="Table of contents">
-    <p class="toc-title">{{ t('doc.detail.onThisPage') }}</p>
+    <!-- Keep the TOC title and progress pinned while the heading list scrolls. -->
+    <div class="toc-sticky">
+      <p class="toc-title">{{ t('doc.detail.onThisPage') }}</p>
 
-    <!-- The TOC's own progress: completed headings / headings with questions -->
-    <div v-if="isLoggedIn && totalHeadings > 0" class="toc-progress">
-      <div class="mb-1.5 flex items-center justify-between">
-        <span class="text-xs text-muted">{{ t('doc.detail.progress') }}</span>
-        <span class="text-xs font-semibold" :class="allDone ? 'text-success' : 'text-primary'">
-          {{ doneHeadings }}/{{ totalHeadings }}
-        </span>
+      <!-- The TOC's own progress: completed headings / headings with questions -->
+      <div v-if="isLoggedIn && totalHeadings > 0" class="toc-progress">
+        <div class="mb-1.5 flex items-center justify-between">
+          <span class="text-xs text-muted">{{ t('doc.detail.progress') }}</span>
+          <span class="text-xs font-semibold" :class="allDone ? 'text-success' : 'text-primary'">
+            {{ doneHeadings }}/{{ totalHeadings }}
+          </span>
+        </div>
+        <UProgress :model-value="progressPercent" />
       </div>
-      <UProgress :model-value="progressPercent" />
     </div>
 
     <ul v-if="headings.length" class="toc-list">
       <li v-for="h in headings" :key="`${h.text}-${h.level}`" :class="[`toc-${h.level}`, { active: activeId === h.id }]">
-        <button type="button" class="toc-link flex items-center gap-1" :id="h.id" @click="onClick(h.id)">
+        <button
+          type="button"
+          class="toc-link flex items-center gap-1"
+          @click="onClick(h.id)"
+          @mouseenter="completion.markHeadingSeen(h.id)"
+        >
           <span class="flex-1 truncate">{{ h.text }}</span>
           <UIcon
-            v-if="isLoggedIn && readerNodeDone(progress, h.codes)"
+            v-if="isLoggedIn && completion.isHeadingDone(h.id)"
             name="i-lucide-circle-check-big"
             class="size-3.5 shrink-0 text-success"
           />
@@ -216,6 +276,7 @@ defineExpose({ rescan: scanDom })
    scrolling (the editor controls above it stay pinned), so it must not be
    sticky or scroll itself any more. */
 .toc { padding-left: 16px; border-left: 1px solid var(--ui-border-muted); }
+.toc-sticky { position: sticky; top: 0; z-index: 10; background: var(--ui-bg); }
 .toc-title { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ui-text-dimmed); margin-bottom: 12px; }
 .toc-progress { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--ui-border-muted); }
 .toc-empty { font-size: .8125rem; color: var(--ui-text-muted); }

@@ -48,17 +48,20 @@ export default defineNitroPlugin(async () => {
   await runDocMigrations()
 
   // 3. Register the tables into the host CRUD + admin sidebar menu.
+  // Course editors edit chapters through the generic dashboard endpoints (the
+  // reader's section editor calls `/api/dashboard/*/docSections`), so the doc
+  // tables are exposed to generic CRUD under the usual permission guards.
   registerDashboardTable(
     { meta: docCategoryMeta, getTable: () => docSchema.docCategories },
-    { menuOrder: 86 }
+    { menuOrder: 86, exposure: 'generic-crud' }
   )
   registerDashboardTable(
     { meta: docDocMeta, getTable: () => docSchema.docDocs },
-    { menuOrder: 88 }
+    { menuOrder: 88, exposure: 'generic-crud' }
   )
   registerDashboardTable(
     { meta: docSectionMeta, getTable: () => docSchema.docSections },
-    { menuOrder: 90 }
+    { menuOrder: 90, exposure: 'generic-crud' }
   )
 
   // 4. Merge this module's menu entries into `dashboard.menu` whitelist.

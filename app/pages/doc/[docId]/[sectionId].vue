@@ -204,17 +204,26 @@ watch(tocOpen, (open) => {
 
           <p class="text-xs text-dimmed">{{ t('doc.detail.readingTime', { minutes: readingTime }) }}</p>
 
-          <div class="flex items-center gap-2">
-            <UButton icon="i-lucide-pencil" color="primary" variant="soft" flex-1 :label="t('doc.detail.editSection')" @click="openEditor(sectionId)" />
-            <BaseVersionHistoryModal
-              table="docSections"
-              :id="sectionId"
-              variant="button"
-              label="Version"
-              color="warning"
-              button-class="flex-1"
-              @restored="refresh(true)"
+          <div>
+            <UButton
+              icon="i-lucide-pencil"
+              color="primary"
+              variant="soft"
+              class="w-full justify-center"
+              :label="t('doc.detail.editSection')"
+              @click="openEditor(sectionId)"
             />
+            <div class="mt-2">
+              <BaseVersionHistoryModal
+                table="docSections"
+                :id="sectionId"
+                variant="button"
+                label="Version"
+                color="warning"
+                button-class="w-full justify-center"
+                @restored="refresh(true)"
+              />
+            </div>
           </div>
         </div>
 

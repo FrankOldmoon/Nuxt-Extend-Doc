@@ -1,14 +1,9 @@
 <script setup lang="ts">
 /**
- * Doc module — create/edit modal for a doc section, reusing the HOST's generic
- * dashboard form (DashboardCrudFormModal + DashboardCrudForm) and the docSections
- * TableMeta fetched from `/api/dashboard/meta/docSections`.
- *
- * On create, `docId` is pre-filled to the current document. Emits `saved`
- * after a successful create/update.
+ * Doc module — create/edit modal for a doc section using the UEditor rich-text
+ * editor directly inside the modal. Saving still goes through the generic
+ * dashboard endpoints, which record a version snapshot before updating.
  */
-import type { TableMetaWithOptions } from '~/types/dashboard'
-
 const props = defineProps<{
   open: boolean
   item?: Record<string, unknown> | null
@@ -27,144 +22,130 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const toast = useToast()
 
-const meta = ref<TableMetaWithOptions | null>(null)
-const metaLoading = ref(false)
-
-// Only title + content are editable in the doc reader's section form. The
-// `docId` is injected on create (see initCreateForm) but stays hidden.
-const EDITABLE_FIELDS = ['title', 'content']
-
-async function loadMeta() {
-  if (meta.value) return
-  metaLoading.value = true
-  try {
-    const full = await cGet<TableMetaWithOptions>('/api/dashboard/meta/docSections')
-    meta.value = {
-      ...full,
-      fields: full.fields.filter(f => EDITABLE_FIELDS.includes(f.key))
-    }
-  } catch (e) {
-    toast.add({ title: (e as any)?.data?.message || t('doc.editor.loadFailed'), color: 'error' })
-  } finally {
-    metaLoading.value = false
-  }
-}
-
-// ---- Form state ----
-const modalMode = ref<'create' | 'update'>('create')
-const editing = ref<Record<string, unknown> | null>(null)
-const form = ref<Record<string, unknown>>({})
+const loading = ref(false)
 const saving = ref(false)
 const errorMsg = ref('')
-const fieldErrors = ref<Record<string, string>>({})
+const sectionTitle = ref('')
+const content = ref<Record<string, unknown> | null>({ type: 'doc', content: [] })
+const editingId = ref<number | null>(null)
+const modalMode = ref<'create' | 'update'>('create')
 
-function initCreateForm() {
-  const payload: Record<string, unknown> = {}
-  for (const f of meta.value?.fields ?? []) {
-    if (!f.showInForm) continue
-    if (f.type === 'boolean') payload[f.key] = true
-    else if (f.nullable) payload[f.key] = null
-    else if (f.type === 'number') payload[f.key] = 0
-    else payload[f.key] = ''
-  }
-  if (props.docId != null) payload['docId'] = props.docId
-  form.value = payload
-}
+const isOpen = computed({
+  get: () => props.open,
+  set: (value: boolean) => emit('update:open', value)
+})
 
-function openDialog() {
-  modalMode.value = props.item?.id != null ? 'update' : 'create'
-  editing.value = props.item ?? null
+const modalTitle = computed(() =>
+  modalMode.value === 'create' ? t('doc.detail.createSection') : t('doc.detail.editSection')
+)
+
+let initSeq = 0
+async function init() {
+  const id = Number(props.item?.id ?? 0)
+  editingId.value = Number.isInteger(id) && id > 0 ? id : null
+  modalMode.value = editingId.value ? 'update' : 'create'
   errorMsg.value = ''
-  fieldErrors.value = {}
-  loadMeta().then(() => {
-    if (!meta.value) return
-    if (modalMode.value === 'create') {
-      initCreateForm()
-    } else if (props.item?.id != null) {
-      cGet<{ item: Record<string, unknown> }>(`/api/dashboard/data/docSections/${props.item.id}`)
-        .then(res => { form.value = { ...(res.item ?? {}), docId: props.docId ?? (res.item as any)?.docId } })
-        .catch(() => { form.value = { ...props.item!, docId: props.docId ?? (props.item as any)?.docId } })
+  loading.value = true
+  const seq = ++initSeq
+  try {
+    if (editingId.value) {
+      const res = await cGet<{ item: Record<string, unknown> }>(`/api/dashboard/data/docSections/${editingId.value}`)
+      if (seq !== initSeq) return
+      const row = res?.item ?? props.item ?? {}
+      sectionTitle.value = String(row.title ?? '')
+      content.value = (row.content as Record<string, unknown> | null) ?? { type: 'doc', content: [] }
     } else {
-      initCreateForm()
+      sectionTitle.value = ''
+      content.value = { type: 'doc', content: [] }
     }
-  })
+  } catch (e) {
+    if (seq !== initSeq) return
+    const fallback = props.item ?? {}
+    sectionTitle.value = String(fallback.title ?? '')
+    content.value = (fallback.content as Record<string, unknown> | null) ?? { type: 'doc', content: [] }
+    errorMsg.value = (e as { data?: { message?: string } })?.data?.message || t('doc.editor.loadFailed')
+  } finally {
+    if (seq === initSeq) loading.value = false
+  }
 }
 
-watch(() => props.open, (v) => { if (v) openDialog() }, { immediate: true })
+watch(() => props.open, (open) => {
+  if (open) void init()
+}, { immediate: true })
 
 async function save() {
-  if (!meta.value) return
+  if (saving.value) return
+  errorMsg.value = ''
+  const title = sectionTitle.value.trim()
+  if (!title) {
+    errorMsg.value = t('doc.detail.titleRequired')
+    return
+  }
+  saving.value = true
   try {
-    saving.value = true
-    errorMsg.value = ''
-    fieldErrors.value = {}
-    let payload = { ...form.value }
-    // Submit only the editable fields (title/content) plus the hidden docId
-    // on create; never touch docId/sortOrder/isActive on update.
+    let saved: Record<string, unknown>
     if (modalMode.value === 'create') {
-      payload = {
-        docId: props.docId ?? (form.value.docId ?? null),
+      if (!props.docId) {
+        errorMsg.value = t('doc.detail.notFound')
+        return
+      }
+      const res = await cPost<{ item?: Record<string, unknown> }>('/api/dashboard/data/docSections', {
+        docId: props.docId,
         parentId: props.parentId ?? null,
-        title: form.value.title ?? '',
-        content: form.value.content ?? null
-      }
+        title,
+        content: content.value ?? null
+      })
+      saved = res?.item ?? { title, parentId: props.parentId ?? null }
+      toast.add({ title: t('dashboard.crud.createSuccess'), color: 'success' })
+    } else if (editingId.value) {
+      const res = await cPut<{ item?: Record<string, unknown> }>(`/api/dashboard/data/docSections/${editingId.value}`, {
+        title,
+        content: content.value ?? null
+      })
+      saved = { ...(res?.item ?? {}), id: editingId.value, title }
+      toast.add({ title: t('dashboard.crud.updateSuccess'), color: 'success' })
     } else {
-      payload = {
-        title: form.value.title ?? '',
-        content: form.value.content ?? null
-      }
-    }
-    const errs = validateForm(meta.value as any, payload, modalMode.value)
-    if (Object.keys(errs).length > 0) {
-      fieldErrors.value = errs
-      errorMsg.value = Object.values(errs).join('; ')
       return
     }
-    let saved: Record<string, unknown> | null = null
-    if (modalMode.value === 'create') {
-      const res = await cPost<{ item?: Record<string, unknown> }>('/api/dashboard/data/docSections', payload)
-      saved = res?.item ?? form.value
-      toast.add({ title: t('dashboard.crud.createSuccess'), color: 'success' })
-    } else if (editing.value?.id != null) {
-      await cPut(`/api/dashboard/data/docSections/${editing.value.id}`, payload)
-      saved = { ...form.value, id: editing.value.id }
-      toast.add({ title: t('dashboard.crud.updateSuccess'), color: 'success' })
-    }
-    emit('saved', saved ?? {})
+    emit('saved', saved)
     emit('update:open', false)
   } catch (e) {
-    errorMsg.value = (e as any)?.data?.message || t('dashboard.crud.saveFailed')
+    errorMsg.value = (e as { data?: { message?: string } })?.data?.message || t('dashboard.crud.saveFailed')
   } finally {
     saving.value = false
   }
 }
-
-function cancel() {
-  emit('update:open', false)
-}
 </script>
 
 <template>
-  <DashboardCrudFormModal
-    :modal-open="props.open"
-    :modal-title="modalMode === 'create' ? t('doc.detail.createSection') : t('doc.detail.editSection')"
-    :saving="saving"
-    :error-msg="errorMsg"
-    @update:modal-open="emit('update:open', $event)"
-    @save="save"
-    @cancel="cancel"
-  >
-    <template #form>
-      <p v-if="metaLoading" class="py-8 text-center text-muted">{{ t('common.loading') }}</p>
-      <div v-else-if="meta" class="space-y-4">
-        <DashboardCrudForm
-          :meta="meta"
-          v-model="form"
-          :mode="modalMode"
-          :errors="fieldErrors"
-        />
+  <UModal v-model:open="isOpen" fullscreen>
+    <template #body>
+      <div class="flex h-full min-h-0 flex-col gap-4 p-6">
+        <UAlert v-if="errorMsg" color="error" variant="subtle" :description="errorMsg" class="shrink-0" />
+
+        <UFormField :label="modalTitle" required class="shrink-0">
+          <UInput v-model="sectionTitle" class="w-full" />
+        </UFormField>
+
+        <div class="min-h-0 flex-1 overflow-auto rounded-xl border border-default bg-default">
+          <div v-if="loading" class="flex h-full min-h-[300px] items-center justify-center text-sm text-muted">
+            <UIcon name="i-lucide-loader-circle" class="mr-2 size-5 animate-spin" />
+            {{ t('common.loading') }}
+          </div>
+          <BaseUeditor v-else-if="isOpen" v-model="content" :pasteable="true" />
+        </div>
+
+        <div class="flex shrink-0 justify-end gap-2">
+          <UButton color="neutral" variant="ghost" :label="t('common.cancel')" @click="isOpen = false" />
+          <UButton
+            color="primary"
+            icon="i-lucide-save"
+            :loading="saving"
+            :label="t('common.save')"
+            @click="save"
+          />
+        </div>
       </div>
-      <p v-else class="py-8 text-center text-muted">{{ t('doc.editor.loadFailed') }}</p>
     </template>
-  </DashboardCrudFormModal>
+  </UModal>
 </template>

@@ -69,6 +69,18 @@ ALTER TABLE doc_sections ADD COLUMN IF NOT EXISTS versions jsonb NOT NULL DEFAUL
 
 -- Upgrade path: per-section public/anonymous readability switch.
 ALTER TABLE doc_sections ADD COLUMN IF NOT EXISTS is_public boolean NOT NULL DEFAULT true;
+
+-- Reader TOC completion: blocks the signed-in reader has hovered / read.
+CREATE TABLE IF NOT EXISTS doc_reader_seen (
+  user_id    integer     NOT NULL,
+  doc_id     integer     NOT NULL,
+  section_id integer     NOT NULL,
+  block_key  varchar(64) NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, doc_id, section_id, block_key)
+);
+CREATE INDEX IF NOT EXISTS doc_reader_seen_section_idx
+  ON doc_reader_seen (user_id, doc_id, section_id);
 `
 
 /**

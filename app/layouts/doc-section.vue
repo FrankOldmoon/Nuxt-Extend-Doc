@@ -273,8 +273,11 @@ function onOutlineOpen(id: number) {
 // `registerReaderAction` (e.g. igclass contributes Favorites / Mistake book /
 // My learning / Progress). The reader imports no module and no module imports
 // the reader — they only agree on that generic host contract.
-const { isLoggedIn } = useAuth()
+const { isLoggedIn, isAdmin } = useAuth()
 const readerActions = useReaderActions()
+const visibleReaderActions = computed(() =>
+  readerActions.filter(action => !action.adminOnly || isAdmin.value)
+)
 const readerPanels = useReaderPanels()
 const ui = useDocUi()
 
@@ -288,8 +291,8 @@ const actionTitle = computed(() => (activeAction.value ? t(activeAction.value.la
 // Chapter → question-code map. Loaded once per document for the signed-in
 // reader: inline panels, the directory ✓ marks and the progress actions all
 // need it.
-const chapters = ref<ReaderChapter[]>([])
-const chaptersLoaded = ref(false)
+const chapters = useState<ReaderChapter[]>('doc:reader-chapters', () => [])
+const chaptersLoaded = useState<boolean>('doc:reader-chapters-loaded', () => false)
 const chaptersLoading = ref(false)
 const requestFetch = useRequestFetch()
 
@@ -297,6 +300,11 @@ watch(docId, () => {
   chaptersLoaded.value = false
   chaptersLoading.value = false
   chapters.value = []
+  if (import.meta.client && isLoggedIn.value && needsChapters.value) {
+    void ensureChapters().then(() => {
+      if (isLoggedIn.value && allCodes.value.length) void refreshProgress(allCodes.value)
+    })
+  }
 })
 
 async function ensureChapters() {
@@ -316,7 +324,7 @@ async function ensureChapters() {
 // Signed-in readers get the question map (panels, directory ✓, progress).
 const needsChapters = computed(() => readerPanels.length > 0 || hasReaderProgressProvider())
 watch(isLoggedIn, (loggedIn) => {
-  if (loggedIn && needsChapters.value) ensureChapters()
+  if (import.meta.client && loggedIn && needsChapters.value) ensureChapters()
 }, { immediate: true })
 
 // ---- Question progress (contributed by a module, e.g. igclass) ----
@@ -327,19 +335,36 @@ const { progress: readerProgress, token: progressToken, refresh: refreshProgress
 const allCodes = computed(() => flattenReaderChapters(chapters.value).flatMap(c => c.codes))
 
 watch([allCodes, progressToken], () => {
-  if (import.meta.client && isLoggedIn.value) refreshProgress(allCodes.value)
+  if (!import.meta.client || !isLoggedIn.value) return
+  if (!allCodes.value.length) return
+  // SSR bootstrap already populated progress; re-resolve after an answer bumps
+  // the token (or when logging in / loading a new document client-side).
+  if (progressToken.value === 0 && Object.keys(readerProgress.value).length > 0) return
+  void refreshProgress(allCodes.value)
 }, { immediate: true })
 
-/** Sections whose embedded questions are all answered correctly. */
-const passedIds = computed(() =>
-  flattenReaderChapters(chapters.value)
+/** Sections whose embedded questions/headings are complete. */
+const sectionCompletion = useState<Record<string, boolean>>('doc:reader-section-done', () => ({}))
+const passedIds = computed(() => {
+  const ids = flattenReaderChapters(chapters.value)
     .filter(chapter => readerNodeDone(readerProgress.value, chapter.codes))
     .map(chapter => chapter.sectionId)
-)
+  for (const [sid, done] of Object.entries(sectionCompletion.value)) {
+    if (done) ids.push(Number(sid))
+  }
+  return [...new Set(ids)]
+})
 
+const actionBusyKey = ref('')
 async function openAction(action: ReaderAction) {
-  if (action.requiresChapters) await ensureChapters()
-  activeAction.value = action
+  if (actionBusyKey.value) return
+  actionBusyKey.value = action.key
+  try {
+    if (action.requiresChapters) await ensureChapters()
+    activeAction.value = action
+  } finally {
+    actionBusyKey.value = ''
+  }
 }
 
 // The page registers its own section reload so the layout can trigger it after
@@ -353,6 +378,31 @@ provide('doc:registerSectionRefresh', (fn: () => Promise<void>) => { sectionRefr
 // The page's right column renders module panels above its TOC; they need the
 // same (layout-scoped, per-document) question map the action modals use.
 provide('doc:chapters', chapters)
+
+// ---- SSR bootstrap: load chapters + question progress before rendering ----
+// Without this the TOC checkmarks only appeared after a client-side round trip.
+const readerBootstrap = useAsyncData(
+  `doc:reader-bootstrap-${docId.value}`,
+  async () => {
+    if (!isLoggedIn.value || !needsChapters.value) return true
+    if (chaptersLoaded.value && Object.keys(readerProgress.value).length) return true
+    chaptersLoading.value = true
+    try {
+      const res = await requestFetch<{ chapters: ReaderChapter[] }>(`/api/doc/doc/${docId.value}/questions`)
+      chapters.value = res?.chapters ?? []
+      chaptersLoaded.value = true
+      const codes = flattenReaderChapters(chapters.value).flatMap(c => c.codes)
+      if (codes.length) await refreshProgress(codes, requestFetch as any)
+    } catch {
+      chapters.value = []
+      chaptersLoaded.value = true
+    } finally {
+      chaptersLoading.value = false
+    }
+    return true
+  },
+  { default: () => true }
+)
 
 // The shell fills the viewport height, so the page itself must not scroll at
 // `lg` — otherwise the host footer below the shell would drag the three columns
@@ -386,23 +436,26 @@ onBeforeUnmount(() => window.removeEventListener('scroll', pinDocument))
       <div class="grid grid-cols-1 gap-8 py-8 lg:h-full lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-6 lg:py-0">
         <!-- Left: persistent outline (own scroll box). `doc-reader-left` is a
              generic hook a theme module may style; the reader itself stays plain. -->
-        <aside class="doc-reader-left hidden lg:block lg:h-full lg:min-h-0 lg:overflow-y-auto lg:py-8 lg:pr-2">
-          <div>
-            <!-- Reader actions contributed by modules (e.g. igclass learning
-                 shortcuts + course progress). Guests do not see them. -->
-            <div v-if="isLoggedIn && readerActions.length" class="mb-4 grid grid-cols-2 gap-1.5">
-              <UButton
-                v-for="action in readerActions"
-                :key="action.key"
-                size="xs"
-                variant="soft"
-                :color="action.color || 'neutral'"
-                :icon="action.icon"
-                :label="t(action.label)"
-                @click="openAction(action)"
-              />
-            </div>
+        <aside class="doc-reader-left hidden lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:py-8 lg:pr-2">
+          <!-- Reader actions contributed by modules (e.g. igclass learning
+               shortcuts + course progress). Guests do not see them. Kept
+               outside the scroll box so the buttons stay put while the
+               directory below scrolls. -->
+          <div v-if="isLoggedIn && visibleReaderActions.length" class="mb-4 grid shrink-0 grid-cols-2 gap-1.5">
+            <UButton
+              v-for="action in visibleReaderActions"
+              :key="action.key"
+              size="xs"
+              variant="soft"
+              :color="action.color || 'neutral'"
+              :icon="action.icon"
+              :label="t(action.label)"
+              :loading="actionBusyKey === action.key"
+              @click="openAction(action)"
+            />
+          </div>
 
+          <div class="min-h-0 flex-1 overflow-y-auto">
             <UAlert
               v-if="outlineError"
               color="error"
@@ -551,15 +604,16 @@ onBeforeUnmount(() => window.removeEventListener('scroll', pinDocument))
     <UDrawer v-model:open="outlineOpen" :title="t('doc.detail.directory')" direction="left">
       <template #content>
         <div class="p-4">
-          <div v-if="isLoggedIn && readerActions.length" class="mb-4 grid grid-cols-2 gap-1.5">
+          <div v-if="isLoggedIn && visibleReaderActions.length" class="mb-4 grid grid-cols-2 gap-1.5">
             <UButton
-              v-for="action in readerActions"
+              v-for="action in visibleReaderActions"
               :key="action.key"
               size="xs"
               variant="soft"
               :color="action.color || 'neutral'"
               :icon="action.icon"
               :label="t(action.label)"
+              :loading="actionBusyKey === action.key"
               @click="openAction(action)"
             />
           </div>
