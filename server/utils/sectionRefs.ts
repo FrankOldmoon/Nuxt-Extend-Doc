@@ -4,8 +4,10 @@
  * A `doc_sections` row may point at another section via `ref_section_id`. Such
  * a row is a **read-only reference**: its local `doc_id` / `parent_id` /
  * `sort_order` / `is_active` place it in the referencing document's outline,
- * while its visible `title`, `content` and `is_public` resolve from the source
- * section (following reference chains up to a small depth, with cycle guards).
+ * and its local `title` stays as the navigation label for that course (a
+ * re-organized course may prefix it differently than the source), while its
+ * `content` and `is_public` resolve from the source section (following
+ * reference chains up to a small depth, with cycle guards).
  *
  * The source being missing or soft-deleted leaves the row marked `brokenRef`
  * and falls back to its own stored fields, so the reader never crashes.
@@ -141,7 +143,6 @@ export async function resolveSectionRefs<T extends SectionRefBase>(
       ...row,
       isRef: true,
       brokenRef: false,
-      title: target.title,
       isPublic: target.isPublic,
       ...(withContent ? { content: target.content ?? null } : {}),
       refDocId: target.docId,
