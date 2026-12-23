@@ -791,11 +791,10 @@ html.doc-play-mode .doc-article {
 }
 
 html.doc-play-mode .doc-article header {
-  display: flex;
-  min-height: 66vh;
-  flex-direction: column;
-  justify-content: center;
-  padding-bottom: 3rem;
+  display: block;
+  min-height: 0;
+  padding-bottom: 0.75rem;
+  margin-bottom: 1.5rem;
 }
 
 html.doc-play-mode .doc-article h1 {
@@ -876,6 +875,65 @@ html.doc-play-mode .doc-article code {
   );
   box-shadow: 0 8px 0 -5px var(--ui-primary, #6366f1);
   transition: background 0.35s ease, box-shadow 0.35s ease;
+}
+
+/* Stage overlays: spotlight, laser pointer, annotation */
+.doc-play-spotlight {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 78;
+  pointer-events: none;
+  border: 3px solid color-mix(in srgb, var(--ui-primary, #6366f1) 80%, white);
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 9999px rgba(15, 23, 42, 0.13),
+    0 0 30px rgba(99, 102, 241, 0.28);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  will-change: transform, width, height;
+}
+
+.doc-play-laser {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 97;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at 35% 35%, #fff 0%, #fb7185 46%, rgba(251, 113, 133, 0) 72%);
+  box-shadow:
+    0 0 16px 5px rgba(251, 113, 133, 0.55),
+    0 0 40px 12px rgba(251, 113, 133, 0.22);
+  transition: opacity 0.2s ease;
+  will-change: transform;
+}
+
+.doc-play-annotation {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 79;
+  pointer-events: none;
+  opacity: 0;
+  border-radius: 10px;
+  transition: opacity 0.2s ease;
+  will-change: transform, width, height;
+}
+
+.doc-play-annotation.is-box {
+  border: 2px dashed #f59e0b;
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.doc-play-annotation.is-underline {
+  border-bottom: 4px solid #f59e0b;
+  border-radius: 2px;
+  box-shadow: 0 8px 18px -8px rgba(245, 158, 11, 0.65);
 }
 
 /* Simulated teacher mouse pointer */

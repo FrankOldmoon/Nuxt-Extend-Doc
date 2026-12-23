@@ -19,6 +19,7 @@ import { docDocs, docSections } from '../../../../database/schema'
 import { resolveSectionRefs } from '../../../../utils/sectionRefs'
 import { buildSectionTree } from '../../../../utils/outline'
 import type { OutlineNode } from '../../../../utils/outline'
+import { docReadThrough, getDocVersion } from '../../../../utils/docReadCache'
 
 export interface DocChapterQuestions {
   sectionId: number
@@ -59,37 +60,40 @@ export default defineEventHandler(async (event): Promise<{ chapters: DocChapterQ
 
   const ctx = await getSessionUser(event)
   const canEdit = !!ctx?.role && roleCanTableAction(ctx.role.permissions, 'docDocs', 'update')
+  const version = await getDocVersion(docId)
 
-  const rows = await db
-    .select({
-      id: docSections.id,
-      title: docSections.title,
-      parentId: docSections.parentId,
-      content: docSections.content,
-      isPublic: docSections.isPublic,
-      refSectionId: docSections.refSectionId
+  return docReadThrough(`doc:questions:${docId}:${canEdit ? 'editor' : 'reader'}`, version, async () => {
+    const rows = await db
+      .select({
+        id: docSections.id,
+        title: docSections.title,
+        parentId: docSections.parentId,
+        content: docSections.content,
+        isPublic: docSections.isPublic,
+        refSectionId: docSections.refSectionId
+      })
+      .from(docSections)
+      .where(and(eq(docSections.docId, doc.id), eq(docSections.isActive, true), isNull(docSections.deletedAt)))
+      .orderBy(asc(docSections.sortOrder), asc(docSections.id))
+
+    const resolvedRows = await resolveSectionRefs(rows, { withContent: true })
+    const codesById = new Map<number, string[]>()
+    for (const row of resolvedRows) {
+      if (!canEdit && row.isPublic === false) continue
+      const codes: string[] = []
+      collectQuestionCodes(row.content, codes)
+      codesById.set(row.id, [...new Set(codes)])
+    }
+
+    // Build the same nested outline the reader shows, then attach the codes.
+    const tree = buildSectionTree(resolvedRows.filter(row => codesById.has(row.id)))
+    const toChapter = (node: OutlineNode): DocChapterQuestions => ({
+      sectionId: node.id,
+      title: node.title,
+      codes: codesById.get(node.id) ?? [],
+      children: node.children?.length ? node.children.map(toChapter) : undefined
     })
-    .from(docSections)
-    .where(and(eq(docSections.docId, doc.id), eq(docSections.isActive, true), isNull(docSections.deletedAt)))
-    .orderBy(asc(docSections.sortOrder), asc(docSections.id))
 
-  const resolvedRows = await resolveSectionRefs(rows, { withContent: true })
-  const codesById = new Map<number, string[]>()
-  for (const row of resolvedRows) {
-    if (!canEdit && row.isPublic === false) continue
-    const codes: string[] = []
-    collectQuestionCodes(row.content, codes)
-    codesById.set(row.id, [...new Set(codes)])
-  }
-
-  // Build the same nested outline the reader shows, then attach the codes.
-  const tree = buildSectionTree(resolvedRows.filter(row => codesById.has(row.id)))
-  const toChapter = (node: OutlineNode): DocChapterQuestions => ({
-    sectionId: node.id,
-    title: node.title,
-    codes: codesById.get(node.id) ?? [],
-    children: node.children?.length ? node.children.map(toChapter) : undefined
+    return { chapters: tree.map(toChapter) }
   })
-
-  return { chapters: tree.map(toChapter) }
 })

@@ -20,6 +20,7 @@ import { docCategories, docDocs, docSections } from '../../../database/schema'
 import { resolveSectionRefs } from '../../../utils/sectionRefs'
 import { buildSectionTree, stripTree } from '../../../utils/outline'
 import type { DocSectionOutline } from '../../../utils/outline'
+import { docReadThrough, getDocVersion } from '../../../utils/docReadCache'
 
 export interface DocOutline {
   doc: {
@@ -39,56 +40,59 @@ export default defineEventHandler(async (event): Promise<DocOutline> => {
     throw createError({ statusCode: 400, statusMessage: 'docId is required' })
   }
 
-  const [doc] = await db
-    .select({
-      id: docDocs.id,
-      title: docDocs.title,
-      slug: docDocs.slug,
-      icon: docDocs.icon,
-      status: docDocs.status,
-      categoryId: docDocs.categoryId,
-      categoryName: docCategories.name,
-      categorySlug: docCategories.slug
-    })
-    .from(docDocs)
-    .leftJoin(docCategories, eq(docDocs.categoryId, docCategories.id))
-    .where(and(eq(docDocs.id, docId), isNull(docDocs.deletedAt)))
+  const version = await getDocVersion(docId)
+  return docReadThrough(`doc:outline:${docId}`, version, async () => {
+    const [doc] = await db
+      .select({
+        id: docDocs.id,
+        title: docDocs.title,
+        slug: docDocs.slug,
+        icon: docDocs.icon,
+        status: docDocs.status,
+        categoryId: docDocs.categoryId,
+        categoryName: docCategories.name,
+        categorySlug: docCategories.slug
+      })
+      .from(docDocs)
+      .leftJoin(docCategories, eq(docDocs.categoryId, docCategories.id))
+      .where(and(eq(docDocs.id, docId), isNull(docDocs.deletedAt)))
 
-  if (!doc) {
-    throw createError({ statusCode: 404, statusMessage: 'Document not found' })
-  }
-  if (doc.status !== 'published') {
-    throw createError({ statusCode: 404, statusMessage: 'Document is not published' })
-  }
+    if (!doc) {
+      throw createError({ statusCode: 404, statusMessage: 'Document not found' })
+    }
+    if (doc.status !== 'published') {
+      throw createError({ statusCode: 404, statusMessage: 'Document is not published' })
+    }
 
-  const localSections = await db
-    .select({
-      id: docSections.id,
-      title: docSections.title,
-      parentId: docSections.parentId,
-      sortOrder: docSections.sortOrder,
-      refSectionId: docSections.refSectionId
-    })
-    .from(docSections)
-    .where(and(eq(docSections.docId, doc.id), eq(docSections.isActive, true), isNull(docSections.deletedAt)))
-    .orderBy(asc(docSections.sortOrder), asc(docSections.id))
+    const localSections = await db
+      .select({
+        id: docSections.id,
+        title: docSections.title,
+        parentId: docSections.parentId,
+        sortOrder: docSections.sortOrder,
+        refSectionId: docSections.refSectionId
+      })
+      .from(docSections)
+      .where(and(eq(docSections.docId, doc.id), eq(docSections.isActive, true), isNull(docSections.deletedAt)))
+      .orderBy(asc(docSections.sortOrder), asc(docSections.id))
 
-  const resolved = await resolveSectionRefs(localSections)
-  const allSections = resolved.map(row => ({
-    id: row.id,
-    title: row.title,
-    parentId: row.parentId,
-    ref: row.brokenRef ? null : row.ref
-  }))
+    const resolved = await resolveSectionRefs(localSections)
+    const allSections = resolved.map(row => ({
+      id: row.id,
+      title: row.title,
+      parentId: row.parentId,
+      ref: row.brokenRef ? null : row.ref
+    }))
 
-  return {
-    doc: {
-      id: doc.id,
-      title: doc.title,
-      slug: doc.slug,
-      icon: doc.icon,
-      category: doc.categoryId ? { id: doc.categoryId, name: doc.categoryName ?? '', slug: doc.categorySlug ?? '' } : null
-    },
-    sections: stripTree(buildSectionTree(allSections))
-  }
+    return {
+      doc: {
+        id: doc.id,
+        title: doc.title,
+        slug: doc.slug,
+        icon: doc.icon,
+        category: doc.categoryId ? { id: doc.categoryId, name: doc.categoryName ?? '', slug: doc.categorySlug ?? '' } : null
+      },
+      sections: stripTree(buildSectionTree(allSections))
+    }
+  })
 })

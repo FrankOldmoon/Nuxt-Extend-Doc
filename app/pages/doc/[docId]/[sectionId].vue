@@ -150,8 +150,9 @@ watch(tocOpen, (open) => {
         <header class="mb-6">
           <div class="mb-2 flex flex-wrap items-center gap-3">
             <NuxtLink v-if="doc?.category" :to="`/?category=${doc.category.slug}`" class="flex items-center gap-1.5 text-xs text-dimmed hover:text-primary">
-              <UIcon :name="doc.icon || 'i-lucide-file-text'" class="size-4 text-primary" />
+              <UIcon :name="doc.icon || 'i-lucide-file-text'" class="size-4 shrink-0 text-primary" />
               <span class="rounded-full bg-(--ui-bg-elevated) px-2.5 py-0.5">{{ doc.category.name }}</span>
+              <span v-if="doc.title" class="truncate font-medium text-muted">{{ doc.title }}</span>
             </NuxtLink>
             <NuxtLink
               v-if="sectionRef && refSourceTo"
