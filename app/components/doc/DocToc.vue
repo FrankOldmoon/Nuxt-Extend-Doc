@@ -70,6 +70,31 @@ function extractHeadings(node: any, out: TocHeading[], lead: string[]): void {
     else lead.push(code)
     return
   }
+  if (node.type === 'igcseQuiz') {
+    const raw = node.attrs?.questions ?? node.attrs?.codes
+    let list: unknown = raw
+    if (typeof list === 'string') {
+      try {
+        list = JSON.parse(list)
+      } catch {
+        list = []
+      }
+    }
+    const codes = Array.isArray(list)
+      ? list.flatMap((entry: unknown): string[] => {
+          if (typeof entry === 'string') return entry.trim() ? [entry.trim()] : []
+          if (entry && typeof entry === 'object') {
+            const code = String((entry as { code?: unknown }).code ?? '').trim()
+            return code ? [code] : []
+          }
+          return []
+        })
+      : []
+    const target = out[out.length - 1]
+    if (target) target.codes.push(...codes)
+    else lead.push(...codes)
+    return
+  }
   if (Array.isArray(node.content)) node.content.forEach((c: any) => extractHeadings(c, out, lead))
 }
 function extractText(node: any): string {

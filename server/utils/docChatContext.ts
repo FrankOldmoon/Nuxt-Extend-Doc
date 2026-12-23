@@ -156,6 +156,19 @@ export function extractSectionKnowledge(
         questionCount += 1
         return
       }
+      case 'igcseQuiz': {
+        const raw = node.attrs?.questions ?? node.attrs?.codes
+        let list: unknown = raw
+        if (typeof list === 'string') {
+          try {
+            list = JSON.parse(list)
+          } catch {
+            list = []
+          }
+        }
+        questionCount += Array.isArray(list) ? list.length : 0
+        return
+      }
       default: {
         // Unknown containers (e.g. doc / split nodes): descend into children.
         if (Array.isArray(node.content)) node.content.forEach(visit)

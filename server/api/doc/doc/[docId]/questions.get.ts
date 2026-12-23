@@ -29,13 +29,40 @@ export interface DocChapterQuestions {
   children?: DocChapterQuestions[]
 }
 
+function quizCodes(attrs: Record<string, unknown> | undefined): string[] {
+  const raw = attrs?.questions ?? attrs?.codes
+  let list: unknown = raw
+  if (typeof list === 'string') {
+    try {
+      list = JSON.parse(list)
+    } catch {
+      list = []
+    }
+  }
+  if (!Array.isArray(list)) return []
+  return list.flatMap((entry: unknown): string[] => {
+    if (typeof entry === 'string') {
+      const code = entry.trim()
+      return code ? [code] : []
+    }
+    if (entry && typeof entry === 'object') {
+      const code = String((entry as { code?: unknown }).code ?? '').trim()
+      return code ? [code] : []
+    }
+    return []
+  })
+}
+
 /** Recursively collect `igcseQuestion` codes from a rich-text document. */
 function collectQuestionCodes(node: unknown, out: string[]) {
   if (!node || typeof node !== 'object') return
-  const n = node as { type?: string, attrs?: { code?: unknown }, content?: unknown[] }
+  const n = node as { type?: string, attrs?: Record<string, unknown>, content?: unknown[] }
   if (n.type === 'igcseQuestion' && n.attrs?.code) {
     const code = String(n.attrs.code).trim()
     if (code) out.push(code)
+  }
+  if (n.type === 'igcseQuiz') {
+    out.push(...quizCodes(n.attrs))
   }
   if (Array.isArray(n.content)) n.content.forEach(child => collectQuestionCodes(child, out))
 }
