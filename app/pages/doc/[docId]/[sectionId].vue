@@ -10,7 +10,8 @@
  * Each section is its own page and uses the host default layout underneath so
  * the global header navigation remains visible.
  */
-import { useDocSectionPage, richTextToPlain, richTextHeadings } from '../../../composables/useDoc'
+import { useDocSectionPage, richTextToPlain, richTextHeadings, prefetchDocSection, invalidateDocSectionCache } from '../../../composables/useDoc'
+import type { DocSectionPage } from '../../../composables/useDoc'
 import { useUserDocsPermission } from '../../../composables/useUserDocsPermission'
 import { usePageMeta, useJsonLd } from '~~/app/composables/usePageMeta'
 import DocToc from '../../../components/doc/DocToc.vue'
@@ -25,28 +26,225 @@ const docId = computed(() => Number(route.params.docId))
 const sectionId = computed(() => Number(route.params.sectionId))
 const { data: page, pending, error, refresh } = useDocSectionPage(() => docId.value, () => sectionId.value)
 
+// Keep the previous section visible while the next one is fetching (stale-while-revalidate).
+const lastPage = shallowRef<DocSectionPage | null>(null)
+watch(page, (value) => { if (value) lastPage.value = value }, { immediate: true })
+const shownPage = computed(() => page.value ?? lastPage.value)
+
+async function reloadSection(): Promise<void> {
+  if (import.meta.client) invalidateDocSectionCache(docId.value, sectionId.value)
+  await refresh(true)
+}
+
+// After a section renders, quietly warm up its neighbours so prev/next switches
+// are instant instead of downloading 400–600 KB on click.
+watch(page, (value) => {
+  if (!import.meta.client || !value) return
+  const currentDocId = docId.value
+  const prevId = value.prev?.id
+  const nextId = value.next?.id
+  setTimeout(() => {
+    if (prevId) void prefetchDocSection(currentDocId, prevId)
+    if (nextId) void prefetchDocSection(currentDocId, nextId)
+  }, 350)
+})
+
 const { canEdit } = useUserDocsPermission()
 
-const doc = computed(() => page.value?.doc ?? null)
-const section = computed(() => page.value?.section ?? null)
-const sectionRef = computed(() => page.value?.section?.ref ?? null)
+const doc = computed(() => shownPage.value?.doc ?? null)
+const section = computed(() => shownPage.value?.section ?? null)
+const sectionRef = computed(() => shownPage.value?.section?.ref ?? null)
 const refSourceTo = computed(() => (sectionRef.value ? `/doc/${sectionRef.value.docId}/${sectionRef.value.sectionId}` : null))
 
 const readingTime = computed(() => docReadingTime(section.value?.content))
 
+// ---- Reading mode: continuous scroll vs heading pagination ----
+interface NarrowPage {
+  index: number
+  title: string
+  level: number
+  nodes: any[]
+}
+
+const DOC_READER_MODE_KEY = 'doc-reader-mode'
+const isNarrow = ref(false)
+const modePref = ref<'scroll' | 'paged' | null>(null)
+const narrowPageIndex = ref(0)
+
+function updateViewport(): void {
+  if (!import.meta.client) return
+  isNarrow.value = window.innerWidth < 1024
+}
+
+// Narrow screens default to heading pagination; wide screens default to the
+// continuous scroll view. An explicit choice from the mode toggle wins.
+const isPaged = computed(() => (modePref.value ? modePref.value === 'paged' : isNarrow.value))
+
+function toggleReadingMode(): void {
+  const next = isPaged.value ? 'scroll' : 'paged'
+  modePref.value = next
+  try {
+    localStorage.setItem(DOC_READER_MODE_KEY, next)
+  } catch {
+    // ignore storage failures (private mode)
+  }
+  narrowPageIndex.value = 0
+  nextTick(() => scrollReaderTop())
+}
+
+function flattenBlockNodes(nodes: any[]): any[] {
+  const out: any[] = []
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]
+    if (node && node.type === 'igcseBlock' && Array.isArray(node.content)) {
+      const inner = flattenBlockNodes(node.content)
+      for (let j = 0; j < inner.length; j++) out.push(inner[j])
+      continue
+    }
+    out.push(node)
+  }
+  return out
+}
+
+function htmlNodeText(node: any): string {
+  if (!node || typeof node !== 'object') return ''
+  if (node.type === 'text') return String(node.text ?? '')
+  const content = node.content
+  if (!Array.isArray(content)) return ''
+  let out = ''
+  for (let i = 0; i < content.length; i++) out += htmlNodeText(content[i])
+  return out
+}
+
+function splitSectionPages(json: any, fallbackTitle: string): NarrowPage[] {
+  const rawNodes = json && Array.isArray(json.content) ? json.content : []
+  if (!rawNodes.length) return [{ index: 0, title: fallbackTitle, level: 1, nodes: [] }]
+  const nodes = flattenBlockNodes(rawNodes)
+  const pages: NarrowPage[] = []
+  let current: NarrowPage | null = null
+  const ensureIntro = () => {
+    if (current) return
+    current = { index: pages.length, title: fallbackTitle, level: 1, nodes: [] }
+    pages.push(current)
+  }
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]
+    if (node && node.type === 'heading' && node.attrs) {
+      const level = Number(node.attrs.level)
+      if (level >= 1 && level <= 4) {
+        const text = htmlNodeText(node).trim()
+        if (text !== '') {
+          current = { index: pages.length, title: text, level, nodes: [node] }
+          pages.push(current)
+          continue
+        }
+      }
+    }
+    ensureIntro()
+    if (current) current.nodes.push(node)
+  }
+  if (!pages.length) pages.push({ index: 0, title: fallbackTitle, level: 1, nodes: [] })
+  return pages
+}
+
+const narrowPages = computed<NarrowPage[]>(() => splitSectionPages(section.value?.content, section.value?.title ?? ''))
+const currentNarrowPage = computed<NarrowPage | null>(() => {
+  if (!narrowPages.value.length) return null
+  const idx = Math.min(Math.max(narrowPageIndex.value, 0), narrowPages.value.length - 1)
+  return narrowPages.value[idx] ?? null
+})
+const narrowPageJson = computed(() => ({
+  type: 'doc',
+  content: currentNarrowPage.value?.nodes ?? []
+}))
+const narrowHasPrev = computed(() => narrowPageIndex.value > 0 || !!shownPage.value?.prev)
+const narrowHasNext = computed(() => narrowPageIndex.value < narrowPages.value.length - 1 || !!shownPage.value?.next)
+const narrowPrevLabel = computed(() => narrowPageIndex.value > 0 ? t('doc.detail.pagePrev') : t('doc.detail.prev'))
+const narrowNextLabel = computed(() => narrowPageIndex.value < narrowPages.value.length - 1 ? t('doc.detail.pageNext') : t('doc.detail.next'))
+const narrowPrevTitle = computed(() => {
+  if (narrowPageIndex.value > 0) return narrowPages.value[narrowPageIndex.value - 1]?.title ?? ''
+  return shownPage.value?.prev?.title ?? ''
+})
+const narrowNextTitle = computed(() => {
+  if (narrowPageIndex.value < narrowPages.value.length - 1) return narrowPages.value[narrowPageIndex.value + 1]?.title ?? ''
+  return shownPage.value?.next?.title ?? ''
+})
+
+function scrollReaderTop(): void {
+  if (!import.meta.client) return
+  window.scrollTo(0, 0)
+  document.documentElement.scrollTop = 0
+  document.body.scrollTop = 0
+  const article = document.querySelector('.doc-article') as HTMLElement | null
+  if (article) article.scrollTop = 0
+}
+
+function gotoNarrowPage(index: number): void {
+  if (index < 0 || index >= narrowPages.value.length) return
+  narrowPageIndex.value = index
+  nextTick(() => scrollReaderTop())
+}
+
+function narrowPrevPage(): void {
+  if (narrowPageIndex.value > 0) gotoNarrowPage(narrowPageIndex.value - 1)
+}
+
+function narrowNextPage(): void {
+  if (narrowPageIndex.value < narrowPages.value.length - 1) gotoNarrowPage(narrowPageIndex.value + 1)
+}
+
+function narrowPrevStep(): void {
+  if (narrowPageIndex.value > 0) {
+    gotoNarrowPage(narrowPageIndex.value - 1)
+    return
+  }
+  if (shownPage.value?.prev) void navigateTo(`/doc/${docId.value}/${shownPage.value.prev.id}`)
+}
+
+function narrowNextStep(): void {
+  if (narrowPageIndex.value < narrowPages.value.length - 1) {
+    gotoNarrowPage(narrowPageIndex.value + 1)
+    return
+  }
+  if (shownPage.value?.next) void navigateTo(`/doc/${docId.value}/${shownPage.value.next.id}`)
+}
+
+watch(sectionId, () => {
+  narrowPageIndex.value = 0
+})
+watch(() => section.value?.content, () => {
+  narrowPageIndex.value = 0
+})
+watch(isPaged, () => {
+  narrowPageIndex.value = 0
+})
+onMounted(() => {
+  try {
+    const saved = localStorage.getItem(DOC_READER_MODE_KEY)
+    if (saved === 'scroll' || saved === 'paged') modePref.value = saved
+  } catch {
+    // ignore storage failures
+  }
+  updateViewport()
+  window.addEventListener('resize', updateViewport)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', updateViewport)
+})
+
 /** Whether the current section is readable by anonymous visitors. */
-const sectionPublic = computed(() => page.value?.section?.isPublic !== false)
+const sectionPublic = computed(() => shownPage.value?.section?.isPublic !== false)
 
 // ---- Per-section public / private (anonymous-readable) toggle ----
 const toggling = ref(false)
 async function onTogglePublic(val: boolean) {
-  const s = page.value?.section
+  const s = shownPage.value?.section
   if (!s || toggling.value) return
   toggling.value = true
   try {
     await cPut(`/api/dashboard/data/docSections/${s.id}`, { isPublic: val })
     toast.add({ title: val ? t('doc.detail.publicOn') : t('doc.detail.publicOff'), color: 'success' })
-    await refresh(true)
+    await reloadSection()
   } catch (e) {
     toast.add({ title: (e as any)?.data?.message || t('doc.detail.publicFailed'), color: 'error' })
   } finally {
@@ -60,13 +258,15 @@ const openOutline = inject<() => void>('doc:openOutline', () => {})
 // Let the layout drive this page's section reload right after an edit save, so
 // the edited content appears without a manual browser refresh.
 const registerSectionRefresh = inject<(fn: () => Promise<void>) => void>('doc:registerSectionRefresh', () => {})
-registerSectionRefresh(() => refresh(true))
+registerSectionRefresh(reloadSection)
 
 // Inline module panels (e.g. the igclass user-stats card) render above the TOC.
 // They receive the layout's per-document question map so they do not refetch it.
 const { isLoggedIn } = useAuth()
 const readerPanels = useReaderPanels()
 const chapters = inject<Ref<ReaderChapter[]>>('doc:chapters', ref<ReaderChapter[]>([]))
+// Full section JSON (hydrated) for module embeds that batch requests per section.
+provide('doc:section-content', computed(() => shownPage.value?.section?.content ?? null))
 
 // ---- SEO: title from the chapter, description and keywords from its body ----
 const seoText = computed(() => richTextToPlain(section.value?.content).replace(/\s+/g, ' ').trim())
@@ -79,7 +279,7 @@ const seoKeywords = computed(() => [
 ].filter((k): k is string => !!k))
 
 const { canonical, siteTitle } = usePageMeta({
-  title: () => (page.value ? `${page.value.section.title} · ${page.value.doc.title}` : t('doc.detail.title')),
+  title: () => (shownPage.value ? `${shownPage.value.section.title} · ${shownPage.value.doc.title}` : t('doc.detail.title')),
   description: seoDescription,
   keywords: seoKeywords,
   type: 'article',
@@ -109,9 +309,26 @@ const tocComponent = computed(() => ui.toc ?? DocToc)
 const tocOpen = ref(false)
 const drawerTocRef = ref<{ rescan?: () => void } | null>(null)
 
+function onSelectTocPage(payload: { id?: string, text?: string, index?: number }) {
+  if (!isPaged.value) return
+  const title = String(payload?.text ?? '')
+  let target = -1
+  for (let i = 0; i < narrowPages.value.length; i++) {
+    if (narrowPages.value[i].title === title) {
+      target = i
+      break
+    }
+  }
+  if (target < 0 && title !== '' && section.value?.title === title) target = 0
+  if (target >= 0) {
+    gotoNarrowPage(target)
+    tocOpen.value = false
+  }
+}
+
 const { active: playActive, setSectionMeta } = useDocPlay()
 watchEffect(() => {
-  setSectionMeta((page.value?.section as { meta?: Record<string, unknown> | null } | null)?.meta ?? null)
+  setSectionMeta((shownPage.value?.section as { meta?: Record<string, unknown> | null } | null)?.meta ?? null)
 })
 
 watch(tocOpen, (open) => {
@@ -121,11 +338,11 @@ watch(tocOpen, (open) => {
 
 <template>
   <UAlert v-if="error" color="error" :title="t('doc.detail.notFound')" icon="i-lucide-alert-circle" class="mb-6" />
-  <div v-else-if="pending" class="flex justify-center py-16">
+  <div v-else-if="pending && !shownPage" class="flex justify-center py-16">
     <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-muted" />
   </div>
 
-  <div v-else-if="page" class="lg:h-full lg:min-h-0">
+  <div v-else-if="shownPage" class="lg:h-full lg:min-h-0">
     <!-- Mobile only: open the layout's directory drawer + this page's TOC drawer -->
     <div v-if="!playActive" class="mb-4 flex items-center justify-between gap-3 lg:hidden">
       <UButton
@@ -162,13 +379,66 @@ watch(tocOpen, (open) => {
               <UIcon name="i-lucide-link" class="size-3.5" />
               {{ t('doc.detail.refFrom', { title: sectionRef.docTitle || sectionRef.sectionId }) }}
             </NuxtLink>
+            <UButton
+              v-if="!playActive"
+              class="ml-auto"
+              size="xs"
+              color="neutral"
+              variant="soft"
+              :icon="isPaged ? 'i-lucide-scroll-text' : 'i-lucide-book-open'"
+              :label="isPaged ? t('doc.detail.modeScroll') : t('doc.detail.modePaged')"
+              :title="t('doc.detail.switchMode')"
+              :aria-label="t('doc.detail.switchMode')"
+              @click="toggleReadingMode"
+            />
           </div>
           <h1 class="text-3xl font-bold tracking-tight text-highlighted">{{ section?.title }}</h1>
         </header>
 
+        <div v-if="pending" class="mb-4 h-1 overflow-hidden rounded-full bg-primary/10" aria-label="loading">
+          <div class="h-full w-1/2 animate-pulse rounded-full bg-primary" />
+        </div>
+
+        <component
+          :is="ui.readerHeader"
+          v-if="!playActive && ui.readerHeader && section?.content"
+          :doc-id="docId"
+          :section-id="sectionId"
+          :section-title="section?.title"
+          :section-content="section?.content"
+        />
+
+        <div
+          v-if="isPaged && narrowPages.length > 0"
+          class="mb-5 flex items-center justify-between gap-3 rounded-xl border border-default bg-elevated/50 px-3 py-2.5"
+        >
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="soft"
+            icon="i-lucide-chevron-left"
+            :disabled="narrowPageIndex <= 0"
+            :label="t('doc.detail.pagePrev')"
+            @click="narrowPrevPage"
+          />
+          <div class="min-w-0 flex-1 text-center">
+            <p class="text-xs text-dimmed">{{ t('doc.detail.pageOf', { current: narrowPageIndex + 1, total: narrowPages.length }) }}</p>
+            <p class="truncate text-sm font-medium text-highlighted">{{ currentNarrowPage?.title }}</p>
+          </div>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="soft"
+            trailing-icon="i-lucide-chevron-right"
+            :disabled="narrowPageIndex >= narrowPages.length - 1"
+            :label="t('doc.detail.pageNext')"
+            @click="narrowNextPage"
+          />
+        </div>
+
         <template v-if="sectionPublic || canEdit">
           <div v-if="section?.content" class="doc-section-body text-base leading-relaxed">
-            <BaseUeditorRender :json="section.content" />
+            <BaseUeditorRender :json="isPaged ? narrowPageJson : section.content" />
           </div>
           <p v-else class="py-12 text-center text-muted">{{ t('doc.detail.emptySection') }}</p>
         </template>
@@ -178,26 +448,58 @@ watch(tocOpen, (open) => {
           <p class="mt-3 text-sm font-medium text-muted">{{ t('doc.detail.privateNotice') }}</p>
         </div>
 
-        <!-- Section pager (prev / next section within the doc) -->
-        <nav v-if="!playActive && (page.prev || page.next)" class="mt-6 grid gap-4 border-t border-default pt-6 sm:grid-cols-2">
-          <UButton v-if="page.prev" :to="`/doc/${docId}/${page.prev.id}`" color="neutral" variant="soft" class="justify-start">
-            <div class="flex items-center gap-2">
-              <UIcon name="i-lucide-arrow-left" class="size-4 shrink-0" />
-              <div class="min-w-0 text-left">
-                <div class="text-xs text-dimmed">{{ t('doc.detail.prev') }}</div>
-                <div class="truncate font-medium">{{ page.prev.title }}</div>
+        <!-- Pager: narrow screens page by heading; desktop keeps section prev/next -->
+        <nav
+          v-if="!playActive && (isPaged ? (narrowHasPrev || narrowHasNext) : (shownPage.prev || shownPage.next))"
+          class="mt-6 grid gap-4 border-t border-default pt-6 sm:grid-cols-2"
+        >
+          <template v-if="isPaged">
+            <UButton v-if="narrowHasPrev" color="neutral" variant="soft" class="justify-start" @click="narrowPrevStep">
+              <div class="flex items-center gap-2">
+                <UIcon name="i-lucide-arrow-left" class="size-4 shrink-0" />
+                <div class="min-w-0 text-left">
+                  <div class="text-xs text-dimmed">{{ narrowPrevLabel }}</div>
+                  <div class="truncate font-medium">{{ narrowPrevTitle }}</div>
+                </div>
               </div>
-            </div>
-          </UButton>
-          <UButton v-if="page.next" :to="`/doc/${docId}/${page.next.id}`" color="neutral" variant="soft" class="justify-end" :class="{ 'sm:col-start-2': !page.prev }">
-            <div class="flex items-center gap-2">
-              <div class="min-w-0 text-right">
-                <div class="text-xs text-dimmed">{{ t('doc.detail.next') }}</div>
-                <div class="truncate font-medium">{{ page.next.title }}</div>
+            </UButton>
+            <UButton
+              v-if="narrowHasNext"
+              color="neutral"
+              variant="soft"
+              class="justify-end"
+              :class="{ 'sm:col-start-2': !narrowHasPrev }"
+              @click="narrowNextStep"
+            >
+              <div class="flex items-center gap-2">
+                <div class="min-w-0 text-right">
+                  <div class="text-xs text-dimmed">{{ narrowNextLabel }}</div>
+                  <div class="truncate font-medium">{{ narrowNextTitle }}</div>
+                </div>
+                <UIcon name="i-lucide-arrow-right" class="size-4 shrink-0" />
               </div>
-              <UIcon name="i-lucide-arrow-right" class="size-4 shrink-0" />
-            </div>
-          </UButton>
+            </UButton>
+          </template>
+          <template v-else>
+            <UButton v-if="shownPage.prev" :to="`/doc/${docId}/${shownPage.prev.id}`" color="neutral" variant="soft" class="justify-start">
+              <div class="flex items-center gap-2">
+                <UIcon name="i-lucide-arrow-left" class="size-4 shrink-0" />
+                <div class="min-w-0 text-left">
+                  <div class="text-xs text-dimmed">{{ t('doc.detail.prev') }}</div>
+                  <div class="truncate font-medium">{{ shownPage.prev.title }}</div>
+                </div>
+              </div>
+            </UButton>
+            <UButton v-if="shownPage.next" :to="`/doc/${docId}/${shownPage.next.id}`" color="neutral" variant="soft" class="justify-end" :class="{ 'sm:col-start-2': !shownPage.prev }">
+              <div class="flex items-center gap-2">
+                <div class="min-w-0 text-right">
+                  <div class="text-xs text-dimmed">{{ t('doc.detail.next') }}</div>
+                  <div class="truncate font-medium">{{ shownPage.next.title }}</div>
+                </div>
+                <UIcon name="i-lucide-arrow-right" class="size-4 shrink-0" />
+              </div>
+            </UButton>
+          </template>
         </nav>
       </article>
 
@@ -250,7 +552,7 @@ watch(tocOpen, (open) => {
                 label="Version"
                 color="warning"
                 button-class="w-full justify-center"
-                @restored="refresh(true)"
+                @restored="reloadSection"
               />
             </div>
           </div>
@@ -270,7 +572,17 @@ watch(tocOpen, (open) => {
         </div>
 
         <div class="lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-          <component :is="tocComponent" container=".doc-article" :json="section?.content" :title="section?.title" />
+          <component
+            :is="tocComponent"
+            container=".doc-article"
+            :json="section?.content"
+            :title="section?.title"
+            :paged="isPaged"
+            :active-title="currentNarrowPage?.title ?? ''"
+            :active-json="isPaged ? narrowPageJson : section?.content"
+            :page-index="isPaged ? narrowPageIndex : -1"
+            @select-page="onSelectTocPage"
+          />
         </div>
       </aside>
     </div>
@@ -279,7 +591,18 @@ watch(tocOpen, (open) => {
     <UDrawer v-model:open="tocOpen" :title="t('doc.detail.toc')" direction="right">
       <template #content>
         <div class="p-4">
-          <component :is="tocComponent" ref="drawerTocRef" container=".doc-article" :json="section?.content" :title="section?.title" />
+          <component
+          :is="tocComponent"
+          ref="drawerTocRef"
+          container=".doc-article"
+          :json="section?.content"
+          :title="section?.title"
+          :paged="isPaged"
+          :active-title="currentNarrowPage?.title ?? ''"
+          :active-json="isPaged ? narrowPageJson : section?.content"
+          :page-index="isPaged ? narrowPageIndex : -1"
+          @select-page="onSelectTocPage"
+        />
         </div>
       </template>
     </UDrawer>

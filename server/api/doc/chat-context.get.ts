@@ -18,6 +18,7 @@ import { buildSectionTree, stripTree } from '../../utils/outline'
 import type { DocSectionOutline } from '../../utils/outline'
 import { docReadThrough, getDocVersion } from '../../utils/docReadCache'
 import { buildSectionKnowledge } from '../../utils/docChatContext'
+import { hydrateDocBlocks } from '../../utils/blocks'
 
 export interface DocChatContextResponse {
   doc: {
@@ -156,9 +157,10 @@ export default defineEventHandler(async (event): Promise<DocChatContextResponse>
       if (sectionRow) {
         const [resolved] = await resolveSectionRefs([sectionRow], { withContent: true })
         const isPublic = resolved?.isPublic !== false
-        const content = (isPublic || canEdit)
+        const rawContent = (isPublic || canEdit)
           ? (resolved?.content as Record<string, unknown> | null) ?? null
           : null
+        const content = rawContent ? await hydrateDocBlocks(rawContent) : null
         sectionInfo = {
           id: Number(resolved?.id ?? sectionRow.id),
           title: String(resolved?.title ?? sectionRow.title),

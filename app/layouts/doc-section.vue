@@ -28,6 +28,8 @@ interface OutlineNode {
   children?: OutlineNode[]
 }
 
+import { invalidateDocSectionCache, prefetchDocSection } from '../composables/useDoc'
+
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
@@ -58,6 +60,11 @@ watch(docId, () => {
 function goToSection(id: number) {
   if (id === sectionId.value) return
   navigateTo(`/doc/${docId.value}/${id}`)
+}
+
+function hoverSection(id: number) {
+  if (!import.meta.client || id < 0 || id === sectionId.value) return
+  void prefetchDocSection(docId.value, id)
 }
 
 // ---- Tree outline editing (3 levels, via host BaseTreeEditor) ----
@@ -258,6 +265,7 @@ async function onSaved(record: Record<string, unknown>) {
 
 /** Re-fetch every doc:* payload (outline + current section) after an edit. */
 async function refreshDocData() {
+  if (import.meta.client) invalidateDocSectionCache(docId.value)
   await refreshNuxtData('doc')
   await refreshOutline()
   // Belt-and-suspenders: also drive the page's own section reload so an edited
@@ -546,6 +554,7 @@ onBeforeUnmount(() => {
                           :current-id="sectionId"
                           :passed-ids="passedIds"
                           @open="goToSection"
+                  @prefetch="hoverSection"
                         />
                       </nav>
                     </template>
@@ -573,6 +582,8 @@ onBeforeUnmount(() => {
                             :current="item.id >= 0 && item.id === sectionId"
                             :passed="passedIds.includes(item.id)"
                             @open="goToSection"
+                            @prefetch="hoverSection"
+                            @mouseenter="hoverSection(item.id)"
                           />
                           <button
                             v-else
@@ -580,6 +591,7 @@ onBeforeUnmount(() => {
                             :class="item.id >= 0 && item.id === sectionId ? 'text-primary font-medium' : 'text-muted hover:text-highlighted'"
                             :disabled="item.id < 0"
                             @click="goToSection(item.id)"
+                            @mouseenter="hoverSection(item.id)"
                           >
                             <span class="truncate">{{ item.label }}</span>
                             <span v-if="item.id < 0" class="ml-1 text-xs text-dimmed">(new)</span>
@@ -644,6 +656,7 @@ onBeforeUnmount(() => {
                     :current-id="sectionId"
                     :passed-ids="passedIds"
                     @open="goToSection"
+                  @prefetch="hoverSection"
                   />
                 </nav>
               </div>
@@ -685,6 +698,7 @@ onBeforeUnmount(() => {
               :current-id="sectionId"
               :passed-ids="passedIds"
               @open="onOutlineOpen"
+              @prefetch="hoverSection"
             />
           </nav>
         </div>

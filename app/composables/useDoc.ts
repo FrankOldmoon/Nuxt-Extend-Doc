@@ -24,6 +24,80 @@ export function useDocOutline(docId: () => number) {
   )
 }
 
+// Client-only bounded cache for section payloads. Revisiting a section or
+// letting an idle prefetch fill the next one avoids re-downloading & re-parsing
+// 400–600 KB of hydrated blocks on every switch.
+const SECTION_CACHE_MAX = 6
+const SECTION_CACHE_TTL = 5 * 60 * 1000
+const sectionCache = new Map<string, { data: DocSectionPage; at: number }>()
+const sectionInflight = new Map<string, Promise<DocSectionPage>>()
+
+function sectionPageKey(docId: number, sectionId: number) {
+  return `doc:page-${docId}-${sectionId}`
+}
+
+function cachedSectionPage(key: string): DocSectionPage | undefined {
+  if (!import.meta.client) return undefined
+  const hit = sectionCache.get(key)
+  if (!hit) return undefined
+  if (Date.now() - hit.at > SECTION_CACHE_TTL) {
+    sectionCache.delete(key)
+    return undefined
+  }
+  sectionCache.delete(key)
+  sectionCache.set(key, hit)
+  return hit.data
+}
+
+function rememberSectionPage(key: string, data: DocSectionPage) {
+  if (!import.meta.client) return
+  sectionCache.delete(key)
+  sectionCache.set(key, { data, at: Date.now() })
+  while (sectionCache.size > SECTION_CACHE_MAX) {
+    const oldest = sectionCache.keys().next().value
+    if (oldest === undefined) break
+    sectionCache.delete(oldest)
+  }
+}
+
+/** Drop cached section payloads (after an edit / access-toggle / restore). */
+export function invalidateDocSectionCache(docId?: number, sectionId?: number) {
+  if (!import.meta.client) return
+  for (const key of [...sectionCache.keys()]) {
+    if (docId === undefined) {
+      sectionCache.delete(key)
+    } else if (sectionId === undefined) {
+      if (key.startsWith(`doc:page-${docId}-`)) sectionCache.delete(key)
+    } else if (key === sectionPageKey(docId, sectionId)) {
+      sectionCache.delete(key)
+    }
+  }
+}
+
+function trackSectionInflight(key: string, task: Promise<DocSectionPage>): Promise<DocSectionPage> {
+  if (!import.meta.client) return task
+  sectionInflight.set(key, task)
+  const cleanup = () => {
+    if (sectionInflight.get(key) === task) sectionInflight.delete(key)
+  }
+  void task.then(cleanup, cleanup)
+  return task
+}
+
+/** Client-only idle prefetch of a section page (makes next/prev switches instant). */
+export function prefetchDocSection(docId: number, sectionId: number): Promise<void> {
+  if (!import.meta.client || !docId || !sectionId) return Promise.resolve()
+  const key = sectionPageKey(docId, sectionId)
+  if (cachedSectionPage(key) || sectionInflight.has(key)) return Promise.resolve()
+  const task: Promise<DocSectionPage> = $fetch<DocSectionPage>(`/api/doc/doc/${docId}/${sectionId}`)
+    .then((data) => {
+      rememberSectionPage(key, data)
+      return data
+    })
+  trackSectionInflight(key, task)
+  return task.then(() => {}, () => {})
+}
+
 /** SSR-fetch a single document section page at /doc/:docId/:sectionId. */
 export function useDocSectionPage(docId: () => number, sectionId: () => number) {
   // useRequestFetch() forwards the session cookie during SSR. A bare $fetch
@@ -32,8 +106,24 @@ export function useDocSectionPage(docId: () => number, sectionId: () => number) 
   // the page then shows "no content" even though the section has content.
   const requestFetch = useRequestFetch()
   return useAsyncData<DocSectionPage>(
-    `doc:page-${docId()}-${sectionId()}`,
-    () => requestFetch<DocSectionPage>(`/api/doc/doc/${docId()}/${sectionId()}`)
+    sectionPageKey(docId(), sectionId()),
+    () => {
+      const id = docId()
+      const sid = sectionId()
+      const key = sectionPageKey(id, sid)
+      const hit = cachedSectionPage(key)
+      if (hit) return Promise.resolve(hit)
+      if (import.meta.client) {
+        const existing = sectionInflight.get(key)
+        if (existing) return existing
+      }
+      const task: Promise<DocSectionPage> = requestFetch<DocSectionPage>(`/api/doc/doc/${id}/${sid}`)
+        .then((data) => {
+          rememberSectionPage(key, data)
+          return data
+        })
+      return trackSectionInflight(key, task)
+    }
   )
 }
 

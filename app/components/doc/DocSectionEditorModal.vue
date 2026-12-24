@@ -29,6 +29,28 @@ const sectionTitle = ref('')
 const content = ref<Record<string, unknown> | null>({ type: 'doc', content: [] })
 const editingId = ref<number | null>(null)
 const modalMode = ref<'create' | 'update'>('create')
+const blockIdToInsert = ref('')
+const editorRef = ref<{ insertJSON?: (node: Record<string, unknown>) => boolean } | null>(null)
+
+function insertBlockRef() {
+  const id = Number(String(blockIdToInsert.value).trim())
+  if (!Number.isSafeInteger(id) || id <= 0) return
+  const node = { type: 'igcseBlock', attrs: { id } }
+  if (editorRef.value?.insertJSON?.(node)) {
+    blockIdToInsert.value = ''
+    return
+  }
+  // Fallback when the editor is not mounted yet: update the bound document.
+  const doc = content.value && typeof content.value === 'object'
+    ? content.value
+    : { type: 'doc', content: [] as unknown[] }
+  const nodes = Array.isArray((doc as { content?: unknown[] }).content)
+    ? [...((doc as { content?: unknown[] }).content as unknown[])]
+    : []
+  nodes.push(node)
+  content.value = { ...doc, type: 'doc', content: nodes }
+  blockIdToInsert.value = ''
+}
 
 const isOpen = computed({
   get: () => props.open,
@@ -127,12 +149,30 @@ async function save() {
           <UInput v-model="sectionTitle" class="w-full" />
         </UFormField>
 
+        <div class="flex shrink-0 flex-wrap items-center gap-2">
+          <UInput
+            v-model="blockIdToInsert"
+            type="number"
+            min="1"
+            :placeholder="t('igclass.block.insertPlaceholder')"
+            class="w-48"
+          />
+          <UButton
+            color="neutral"
+            variant="soft"
+            icon="i-lucide-box"
+            :disabled="!Number.isSafeInteger(Number(blockIdToInsert)) || Number(blockIdToInsert) <= 0"
+            :label="t('igclass.block.insert')"
+            @click="insertBlockRef"
+          />
+        </div>
+
         <div class="min-h-0 flex-1 overflow-auto rounded-xl border border-default bg-default">
           <div v-if="loading" class="flex h-full min-h-[300px] items-center justify-center text-sm text-muted">
             <UIcon name="i-lucide-loader-circle" class="mr-2 size-5 animate-spin" />
             {{ t('common.loading') }}
           </div>
-          <BaseUeditor v-else-if="isOpen" v-model="content" :pasteable="true" />
+          <BaseUeditor v-else-if="isOpen" ref="editorRef" v-model="content" :pasteable="true" />
         </div>
 
         <div class="flex shrink-0 justify-end gap-2">

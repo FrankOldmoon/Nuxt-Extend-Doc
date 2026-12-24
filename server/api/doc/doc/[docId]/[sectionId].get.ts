@@ -21,6 +21,8 @@ import { buildSectionTree, dfsFlatten, stripTree } from '../../../../utils/outli
 import type { DocSectionOutline, OutlineNode } from '../../../../utils/outline'
 import { docReadThrough, getDocVersion } from '../../../../utils/docReadCache'
 import { normalizeKatexFonts } from '../../../../utils/katexFonts'
+import { hydrateDocBlocks } from '../../../../utils/blocks'
+import { compactHtmlBlockAssets } from '../../../../utils/htmlBlockAssets'
 
 export interface DocSectionPage {
   doc: {
@@ -106,8 +108,10 @@ export default defineEventHandler(async (event): Promise<DocSectionPage> => {
     const [section] = await resolveSectionRefs([sectionRow], { withContent: true })
     const isPublic = section.isPublic !== false
     // Only send the body when the section is public or the requester may edit.
-    // Embedded KaTeX font data URIs are rewritten to static font URLs.
-    const sectionContent = (isPublic || canEdit) ? normalizeKatexFonts(section.content ?? null) : null
+    // Reusable `igcseBlock` references are expanded from `doc_blocks`, then
+    // embedded KaTeX font data URIs are rewritten to static font URLs.
+    const expandedContent = (isPublic || canEdit) ? await hydrateDocBlocks(section.content ?? null) : null
+    const sectionContent = expandedContent ? compactHtmlBlockAssets(normalizeKatexFonts(expandedContent)) : null
 
     let refInfo: { docId: number, sectionId: number, docTitle: string } | null = null
     if (section.ref) {

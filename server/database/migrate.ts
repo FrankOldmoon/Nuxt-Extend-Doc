@@ -88,6 +88,34 @@ CREATE TABLE IF NOT EXISTS doc_reader_seen (
 );
 CREATE INDEX IF NOT EXISTS doc_reader_seen_section_idx
   ON doc_reader_seen (user_id, doc_id, section_id);
+
+-- Reusable content blocks: a section body may hold igcseBlock nodes that
+-- reference these rows by id. The block content is stored once and can be
+-- embedded in any number of sections/documents.
+CREATE TABLE IF NOT EXISTS doc_blocks (
+  id                serial PRIMARY KEY,
+  title             varchar(255) NOT NULL DEFAULT '',
+  content           jsonb        NOT NULL DEFAULT '{"type":"doc","content":[]}'::jsonb,
+  source_doc_id     integer,
+  source_section_id integer,
+  created_at        timestamptz  NOT NULL DEFAULT now(),
+  updated_at        timestamptz  NOT NULL DEFAULT now(),
+  deleted_at        timestamptz
+);
+CREATE INDEX IF NOT EXISTS doc_blocks_source_doc_idx ON doc_blocks (source_doc_id);
+CREATE INDEX IF NOT EXISTS doc_blocks_source_section_idx ON doc_blocks (source_section_id);
+
+-- Reader error reports for content blocks. One report per block per reporter
+-- key (logged-in user id, or an anonymous IP+UA fingerprint).
+CREATE TABLE IF NOT EXISTS doc_block_reports (
+  id           serial PRIMARY KEY,
+  block_id     integer      NOT NULL REFERENCES doc_blocks(id) ON DELETE CASCADE,
+  user_id      integer,
+  reporter_key varchar(160) NOT NULL,
+  created_at   timestamptz  NOT NULL DEFAULT now(),
+  UNIQUE (block_id, reporter_key)
+);
+CREATE INDEX IF NOT EXISTS doc_block_reports_block_idx ON doc_block_reports (block_id);
 `
 
 /**

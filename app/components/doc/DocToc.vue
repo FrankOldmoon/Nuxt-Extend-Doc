@@ -172,7 +172,6 @@ function scanDom() {
 
 function onClick(id: string) {
   activeId.value = id
-  completion.markHeadingSeen(id)
   setHeadingHash(id, 'replace')
   scrollToHeading(id, 'smooth')
 }
@@ -281,7 +280,6 @@ defineExpose({ rescan: scanDom })
           type="button"
           class="toc-link flex items-center gap-1"
           @click="onClick(h.id)"
-          @mouseenter="completion.markHeadingSeen(h.id)"
         >
           <span class="flex-1 truncate">{{ h.text }}</span>
           <UIcon

@@ -19,7 +19,7 @@ const props = withDefaults(defineProps<{
   passedIds?: number[]
 }>(), { depth: 0, currentId: undefined, nodeKey: '', passedIds: () => [] })
 
-const emit = defineEmits<{ open: [id: number] }>()
+const emit = defineEmits<{ open: [id: number], prefetch: [id: number] }>()
 
 // A module may replace how a directory row looks (see `useDocUi`).
 const ui = useDocUi()
@@ -65,6 +65,8 @@ const passed = computed(() => props.passedIds.includes(props.node.id))
         :current="props.node.id === props.currentId"
         :passed="passed"
         @open="emit('open', $event)"
+        @prefetch="emit('prefetch', $event)"
+        @mouseenter="emit('prefetch', props.node.id)"
       />
       <button
         v-else
@@ -72,6 +74,7 @@ const passed = computed(() => props.passedIds.includes(props.node.id))
         class="min-w-0 flex-1 flex items-center gap-1 text-left text-sm truncate rounded px-1 py-0.5 transition-colors"
         :class="props.node.id === props.currentId ? 'text-primary font-medium' : (passed ? 'text-success' : 'text-muted hover:text-highlighted')"
         @click="emit('open', props.node.id)"
+        @mouseenter="emit('prefetch', props.node.id)"
       >
         <span class="truncate">{{ props.node.title }}</span>
         <UIcon v-if="passed" name="i-lucide-circle-check-big" class="size-3.5 shrink-0 text-success" />
@@ -87,6 +90,7 @@ const passed = computed(() => props.passedIds.includes(props.node.id))
         :node-key="`${props.nodeKey}/${i}`"
         :passed-ids="props.passedIds"
         @open="emit('open', $event)"
+        @prefetch="emit('prefetch', $event)"
       />
     </div>
   </div>
