@@ -5,7 +5,7 @@
  * If the document has no sections yet, it first asks the API to create the very
  * first section, then jumps into it.
  */
-import type { DocDocView, DocCategoryGroup } from '../../server/api/doc/groups.get'
+import type { DocDocView, DocCategoryGroup } from '../../../server/api/doc/groups.get'
 
 const props = defineProps<{
   doc: DocDocView

@@ -46,5 +46,6 @@ export default defineEventHandler(async (event) => {
   const [created] = await db.insert(docSections)
     .values({ docId: doc.id, title: doc.title, content: null, sortOrder: 1, isActive: true })
     .returning({ id: docSections.id })
+  if (!created) throw createError({ statusCode: 500, statusMessage: 'Failed to create the first section' })
   return { id: created.id }
 })

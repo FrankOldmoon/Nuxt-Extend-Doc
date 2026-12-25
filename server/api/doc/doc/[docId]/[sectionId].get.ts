@@ -121,6 +121,7 @@ export default defineEventHandler(async (event): Promise<DocSectionPage> => {
     }
 
     const [section] = await resolveSectionRefs([sectionRow], { withContent: true })
+    if (!section) throw createError({ statusCode: 404, statusMessage: 'Section not found' })
     const isPublic = section.isPublic !== false
     // Only send the body when the section is public or the requester may edit,
     // and never when a gating module locked this chapter for this caller.

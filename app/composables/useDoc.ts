@@ -2,9 +2,9 @@
  * Doc module — client composable for the public doc pages.
  * The shapes below mirror `server/api/doc/*` return values.
  */
-import type { DocCategoryGroup } from '../server/api/doc/groups.get'
-import type { DocSectionPage } from '../server/api/doc/doc/[docId]/[sectionId].get'
-import type { DocOutline } from '../server/api/doc/doc/[docId].get'
+import type { DocCategoryGroup } from '../../server/api/doc/groups.get'
+import type { DocSectionPage } from '../../server/api/doc/doc/[docId]/[sectionId].get'
+import type { DocOutline } from '../../server/api/doc/doc/[docId].get'
 
 export type { DocCategoryGroup, DocSectionPage, DocOutline }
 
@@ -17,10 +17,10 @@ export function useDocGroups() {
 /** SSR-fetch a single document's outline (doc + nested sections) for the persistent doc-section layout. */
 export function useDocOutline(docId: () => number) {
   const requestFetch = useRequestFetch()
-  return useAsyncData<DocOutline>(
+  return useAsyncData<DocOutline | null>(
     `doc:outline-${docId()}`,
     () => requestFetch<DocOutline>(`/api/doc/doc/${docId()}`),
-    { default: () => ({ doc: null, sections: [] }) }
+    { default: () => null }
   )
 }
 

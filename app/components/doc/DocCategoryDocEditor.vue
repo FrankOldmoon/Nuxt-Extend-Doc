@@ -99,7 +99,7 @@ async function saveCategory() {
     if (editingCategory.value != null) {
       await cPut(`/api/dashboard/data/docCategories/${editingCategory.value}`, payload)
     } else {
-      const res = await cPost<{ item?: { id: number } }>('/api/dashboard/data/docCategories', payload)
+      const res = await cPost<{ item?: { id: number }, id?: number }>('/api/dashboard/data/docCategories', payload)
       const created = res?.item ?? res
       if (created?.id) {
         categories.value.push({ id: created.id, name: payload.name, slug: payload.slug, icon: payload.icon, sortOrder: categories.value.length })
@@ -129,7 +129,7 @@ async function deleteCategory(cat: CatRow) {
 
 // ---- Document CRUD ----
 const docModal = ref(false)
-const docForm = ref<{ id?: number; title: string; slug: string; excerpt: string; categoryId: number | null }>({ title: '', slug: '', excerpt: '', categoryId: null })
+const docForm = ref<{ id?: number; title: string; slug: string; excerpt: string; categoryId?: number }>({ title: '', slug: '', excerpt: '', categoryId: undefined })
 const editingDoc = ref<number | null>(null)
 
 function openCreateDoc(catId: number) {
@@ -139,7 +139,7 @@ function openCreateDoc(catId: number) {
 }
 function openEditDoc(doc: DocRow) {
   editingDoc.value = doc.id
-  docForm.value = { id: doc.id, title: doc.title, slug: doc.slug, excerpt: doc.excerpt ?? '', categoryId: doc.categoryId }
+  docForm.value = { id: doc.id, title: doc.title, slug: doc.slug, excerpt: doc.excerpt ?? '', categoryId: doc.categoryId ?? undefined }
   docModal.value = true
 }
 
@@ -155,7 +155,7 @@ async function saveDoc() {
     if (editingDoc.value != null) {
       await cPut(`/api/dashboard/data/docDocs/${editingDoc.value}`, payload)
     } else {
-      const res = await cPost<{ item?: { id: number } }>('/api/dashboard/data/docDocs', { ...payload, status: 'published', isActive: true, publishedAt: new Date() })
+      const res = await cPost<{ item?: { id: number }, id?: number }>('/api/dashboard/data/docDocs', { ...payload, status: 'published', isActive: true, publishedAt: new Date() })
       const created = res?.item ?? res
       if (created?.id) {
         docs.value.push({ id: created.id, title: payload.title, slug: payload.slug, excerpt: payload.excerpt, icon: null, categoryId: payload.categoryId, sortOrder: docs.value.length })
@@ -250,7 +250,7 @@ async function save() {
 <template>
   <UModal
     :open="props.open"
-    :ui="{ width: 'max-w-4xl' }"
+    :ui="{ content: 'max-w-4xl' }"
     @update:open="emit('update:open', $event)"
   >
     <template #body>

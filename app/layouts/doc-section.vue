@@ -332,6 +332,14 @@ const readerActions = useReaderActions()
 const visibleReaderActions = computed(() =>
   readerActions.filter(action => !action.adminOnly || isAdmin.value)
 )
+
+/** Registered actions pass a free-form colour string; buttons only take the union. */
+type ActionColor = 'primary' | 'secondary' | 'success' | 'info' | 'warning' | 'error' | 'neutral'
+const ACTION_COLORS = new Set<string>(['primary', 'secondary', 'success', 'info', 'warning', 'error', 'neutral'])
+function actionColor(action: { color?: string }): ActionColor {
+  const value = action.color || 'neutral'
+  return (ACTION_COLORS.has(value) ? value : 'neutral') as ActionColor
+}
 const readerPanels = useReaderPanels()
 const ui = useDocUi()
 
@@ -515,7 +523,7 @@ onBeforeUnmount(() => {
               :key="action.key"
               size="xs"
               variant="soft"
-              :color="action.color || 'neutral'"
+              :color="actionColor(action)"
               :icon="action.icon"
               :label="t(action.label)"
               :loading="actionBusyKey === action.key"
@@ -696,7 +704,7 @@ onBeforeUnmount(() => {
               :key="action.key"
               size="xs"
               variant="soft"
-              :color="action.color || 'neutral'"
+              :color="actionColor(action)"
               :icon="action.icon"
               :label="t(action.label)"
               :loading="actionBusyKey === action.key"
