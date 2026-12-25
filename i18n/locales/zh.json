@@ -55,7 +55,8 @@
       "pageOf": "第 {current} / {total} 页",
       "modeScroll": "整页滚动",
       "modePaged": "分页阅读",
-      "switchMode": "切换阅读模式"
+      "switchMode": "切换阅读模式",
+      "lockedNotice": "本章节已上锁，购买课程后即可学习。"
     },
     "editor": {
       "title": "编辑文档",

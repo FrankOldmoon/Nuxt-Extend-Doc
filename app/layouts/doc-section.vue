@@ -429,6 +429,8 @@ const sectionRefresh = ref<(() => Promise<void>) | null>(null)
 provide('doc:openOutline', () => { outlineOpen.value = true })
 provide('doc:openEditor', (id?: number) => { openEdit(id) })
 provide('doc:registerSectionRefresh', (fn: () => Promise<void>) => { sectionRefresh.value = fn })
+// The page re-reads the directory after a purchase (lock flags change).
+provide('doc:refreshOutline', async () => { await refreshOutline() })
 // The page's right column renders module panels above its TOC; they need the
 // same (layout-scoped, per-document) question map the action modals use.
 provide('doc:chapters', chapters)
@@ -519,7 +521,20 @@ onBeforeUnmount(() => {
               :loading="actionBusyKey === action.key"
               @click="openAction(action)"
             />
+            <component
+              :is="ui.outlineHeader"
+              v-if="ui.outlineHeader"
+              :doc-id="docId"
+              :section-id="sectionId"
+            />
           </div>
+          <component
+            :is="ui.outlineHeader"
+            v-else-if="ui.outlineHeader"
+            :doc-id="docId"
+            :section-id="sectionId"
+            class="mb-3 shrink-0"
+          />
 
           <div class="min-h-0 flex-1 overflow-y-auto">
             <UAlert
@@ -687,7 +702,20 @@ onBeforeUnmount(() => {
               :loading="actionBusyKey === action.key"
               @click="openAction(action)"
             />
+            <component
+              :is="ui.outlineHeader"
+              v-if="ui.outlineHeader"
+              :doc-id="docId"
+              :section-id="sectionId"
+            />
           </div>
+          <component
+            :is="ui.outlineHeader"
+            v-else-if="ui.outlineHeader"
+            :doc-id="docId"
+            :section-id="sectionId"
+            class="mb-3"
+          />
           <p v-if="doc?.title" class="mb-3 text-sm font-semibold text-highlighted">{{ doc.title }}</p>
           <nav class="space-y-0.5 text-sm" aria-label="Outline">
             <DocOutlineStatic

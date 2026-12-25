@@ -17,6 +17,7 @@ import { resolveSectionRefs } from '../../utils/sectionRefs'
 import { buildSectionTree, stripTree } from '../../utils/outline'
 import type { DocSectionOutline } from '../../utils/outline'
 import { docReadThrough, getDocVersion } from '../../utils/docReadCache'
+import { isSectionLockedBy, resolveDocAccess } from '../../utils/docAccess'
 import { buildSectionKnowledge } from '../../utils/docChatContext'
 import { hydrateDocBlocks } from '../../utils/blocks'
 
@@ -76,9 +77,19 @@ export default defineEventHandler(async (event): Promise<DocChatContextResponse>
   }
 
   const ctx = await getSessionUser(event)
+  if (!ctx?.user) {
+    // Course context only feeds the AI chat, which is a signed-in feature.
+    throw createError({ statusCode: 401, statusMessage: 'Unauthorized', message: 'Authentication required' })
+  }
   const canEdit = !!ctx?.role && roleCanTableAction(ctx.role.permissions, 'docDocs', 'update')
   const version = await getDocVersion(docId)
-  const cacheKey = `doc:chat-context:${docId}:${sectionId ?? 0}:${canEdit ? 'editor' : 'reader'}`
+
+  // Paywall first: a locked chapter contributes no knowledge, and the lock
+  // state is part of the cache key so a locked copy never reaches a reader
+  // who has not purchased the course.
+  const access = await resolveDocAccess({ event, docId, userId: ctx.user.id, canEdit })
+  const locked = !canEdit && sectionId != null && isSectionLockedBy(access, sectionId)
+  const cacheKey = `doc:chat-context:${docId}:${sectionId ?? 0}:${canEdit ? 'editor' : 'reader'}:${locked ? 'locked' : 'open'}`
 
   return docReadThrough(cacheKey, version, async (): Promise<DocChatContextResponse> => {
     const [doc] = await db
@@ -157,7 +168,7 @@ export default defineEventHandler(async (event): Promise<DocChatContextResponse>
       if (sectionRow) {
         const [resolved] = await resolveSectionRefs([sectionRow], { withContent: true })
         const isPublic = resolved?.isPublic !== false
-        const rawContent = (isPublic || canEdit)
+        const rawContent = (isPublic || canEdit) && !locked
           ? (resolved?.content as Record<string, unknown> | null) ?? null
           : null
         const content = rawContent ? await hydrateDocBlocks(rawContent) : null

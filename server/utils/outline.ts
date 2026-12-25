@@ -9,6 +9,8 @@ export interface DocSectionOutline {
   title: string
   /** Present when this row is a read-only reference to a source section. */
   ref?: { docId: number, sectionId: number } | null
+  /** Set when a gating module withholds this chapter's body from the caller. */
+  locked?: boolean
   /** Children nested up to 3 levels (child sections). */
   children?: DocSectionOutline[]
 }

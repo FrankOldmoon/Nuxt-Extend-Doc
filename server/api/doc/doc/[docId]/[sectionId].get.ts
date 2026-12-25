@@ -20,6 +20,7 @@ import { resolveSectionRefs } from '../../../../utils/sectionRefs'
 import { buildSectionTree, dfsFlatten, stripTree } from '../../../../utils/outline'
 import type { DocSectionOutline, OutlineNode } from '../../../../utils/outline'
 import { docReadThrough, getDocVersion } from '../../../../utils/docReadCache'
+import { isSectionLockedBy, markLockedSections, resolveDocAccess } from '../../../../utils/docAccess'
 import { normalizeKatexFonts } from '../../../../utils/katexFonts'
 import { hydrateDocBlocks } from '../../../../utils/blocks'
 import { compactHtmlBlockAssets } from '../../../../utils/htmlBlockAssets'
@@ -40,6 +41,8 @@ export interface DocSectionPage {
     meta: Record<string, unknown> | null
     /** Whether this section is readable by anonymous (non-logged-in) visitors. */
     isPublic: boolean
+    /** Set when a gating module withholds this chapter's body (paywall). */
+    locked: boolean
     /** Set when this section is a read-only reference to a source section. */
     ref: { docId: number, sectionId: number, docTitle: string } | null
   }
@@ -47,6 +50,8 @@ export interface DocSectionPage {
   sections: DocSectionOutline[]
   prev: { id: number, title: string } | null
   next: { id: number, title: string } | null
+  /** Paywall payload of a gating module (price, purchase state…), when one is registered. */
+  access?: Record<string, unknown> | null
 }
 
 export default defineEventHandler(async (event): Promise<DocSectionPage> => {
@@ -62,7 +67,16 @@ export default defineEventHandler(async (event): Promise<DocSectionPage> => {
   const canEdit = !!ctx?.role && roleCanTableAction(ctx.role.permissions, 'docDocs', 'update')
   const version = await getDocVersion(docId)
 
-  return docReadThrough(`doc:section:${docId}:${sectionId}:${canEdit ? 'editor' : 'reader'}`, version, async () => {
+  // Paywall decision first: a locked chapter is served without its body, and
+  // the lock state is part of the cache key so an unlocked copy is never
+  // handed to a caller who may not read it.
+  const access = await resolveDocAccess({ event, docId, userId: ctx?.user?.id ?? null, canEdit })
+  const locked = !canEdit && isSectionLockedBy(access, sectionId)
+
+  const page = await docReadThrough(
+    `doc:section:${docId}:${sectionId}:${canEdit ? 'editor' : 'reader'}:${locked ? 'locked' : 'open'}`,
+    version,
+    async () => {
     // The owning doc (active), must be published to be publicly viewable.
     const [doc] = await db
       .select({
@@ -107,10 +121,11 @@ export default defineEventHandler(async (event): Promise<DocSectionPage> => {
 
     const [section] = await resolveSectionRefs([sectionRow], { withContent: true })
     const isPublic = section.isPublic !== false
-    // Only send the body when the section is public or the requester may edit.
+    // Only send the body when the section is public or the requester may edit,
+    // and never when a gating module locked this chapter for this caller.
     // Reusable `igcseBlock` references are expanded from `doc_blocks`, then
     // embedded KaTeX font data URIs are rewritten to static font URLs.
-    const expandedContent = (isPublic || canEdit) ? await hydrateDocBlocks(section.content ?? null) : null
+    const expandedContent = (isPublic || canEdit) && !locked ? await hydrateDocBlocks(section.content ?? null) : null
     const sectionContent = expandedContent ? compactHtmlBlockAssets(normalizeKatexFonts(expandedContent)) : null
 
     let refInfo: { docId: number, sectionId: number, docTitle: string } | null = null
@@ -172,6 +187,7 @@ export default defineEventHandler(async (event): Promise<DocSectionPage> => {
         content: sectionContent,
         meta: (section as { meta?: Record<string, unknown> | null }).meta ?? null,
         isPublic,
+        locked,
         ref: refInfo
       },
       sections: outlineView,
@@ -179,4 +195,11 @@ export default defineEventHandler(async (event): Promise<DocSectionPage> => {
       next: next ? { id: next.id, title: next.title } : null
     }
   })
+
+  if (!access) return page
+  return {
+    ...page,
+    sections: markLockedSections(page.sections, access),
+    access: access.info ?? null
+  }
 })

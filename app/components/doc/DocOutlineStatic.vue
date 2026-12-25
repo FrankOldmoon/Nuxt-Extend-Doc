@@ -7,7 +7,7 @@
  *
  * A chapter whose embedded questions are all answered correctly gets a ✓.
  */
-interface OutlineNode { id: number, title: string, children?: OutlineNode[] }
+interface OutlineNode { id: number, title: string, children?: OutlineNode[], locked?: boolean }
 
 const props = withDefaults(defineProps<{
   node: OutlineNode
@@ -77,7 +77,8 @@ const passed = computed(() => props.passedIds.includes(props.node.id))
         @mouseenter="emit('prefetch', props.node.id)"
       >
         <span class="truncate">{{ props.node.title }}</span>
-        <UIcon v-if="passed" name="i-lucide-circle-check-big" class="size-3.5 shrink-0 text-success" />
+        <UIcon v-if="props.node.locked" name="i-lucide-lock" class="ms-auto size-3.5 shrink-0 text-dimmed" />
+        <UIcon v-else-if="passed" name="i-lucide-circle-check-big" class="size-3.5 shrink-0 text-success" />
       </button>
     </div>
     <div v-if="hasChildren && !collapsed" class="space-y-0.5">

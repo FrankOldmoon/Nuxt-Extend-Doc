@@ -327,6 +327,23 @@ function onSelectTocPage(payload: { id?: string, text?: string, index?: number }
 }
 
 const { active: playActive, setSectionMeta } = useDocPlay()
+
+// ---- Paywall (a gating module may withhold chapters / expose a price) ----
+const access = computed(() => (shownPage.value?.access ?? null) as Record<string, unknown> | null)
+const sectionLocked = computed(() => shownPage.value?.section?.locked === true)
+const isFirstSection = computed(() => {
+  const first = Number(access.value?.firstSectionId ?? 0)
+  return Number.isSafeInteger(first) && first > 0 && first === Number(sectionId.value)
+})
+const showCourseHeader = computed(() => !!ui.courseHeader && isFirstSection.value && !playActive.value && !sectionLocked.value)
+
+/** After a purchase: drop every cached chapter of this course and reload. */
+const refreshOutline = inject<() => Promise<unknown> | void>('doc:refreshOutline', () => {})
+async function onCourseUnlocked(): Promise<void> {
+  if (import.meta.client) invalidateDocSectionCache(docId.value)
+  await refresh(true)
+  await refreshOutline()
+}
 watchEffect(() => {
   setSectionMeta((shownPage.value?.section as { meta?: Record<string, unknown> | null } | null)?.meta ?? null)
 })
@@ -364,6 +381,18 @@ watch(tocOpen, (open) => {
     <div class="grid grid-cols-1 gap-8 lg:h-full lg:grid-cols-[minmax(0,1fr)_240px] lg:gap-6">
       <!-- Center: current section body (its own scroll box) -->
       <article class="doc-article mx-auto w-full max-w-3xl min-w-0 lg:h-full lg:overflow-y-auto lg:py-8">
+        <!-- Course panel (price / buy button / course meta) on the first chapter. -->
+        <component
+          :is="ui.courseHeader"
+          v-if="showCourseHeader"
+          class="mb-6"
+          :doc-id="docId"
+          :section-id="sectionId"
+          :doc-title="doc?.title"
+          :access="access"
+          @purchased="onCourseUnlocked"
+        />
+
         <header class="mb-6">
           <div class="mb-2 flex flex-wrap items-center gap-3">
             <NuxtLink v-if="doc?.category" :to="`/?category=${doc.category.slug}`" class="flex items-center gap-1.5 text-xs text-dimmed hover:text-primary">
@@ -436,7 +465,23 @@ watch(tocOpen, (open) => {
           />
         </div>
 
-        <template v-if="sectionPublic || canEdit">
+        <!-- Paywalled chapter: the server withheld the body. -->
+        <template v-if="sectionLocked">
+          <component
+            :is="ui.lockedSection"
+            v-if="ui.lockedSection"
+            :doc-id="docId"
+            :section-id="sectionId"
+            :section-title="section?.title"
+            :access="access"
+            @purchased="onCourseUnlocked"
+          />
+          <div v-else class="py-14 text-center">
+            <UIcon name="i-lucide-lock" class="mx-auto size-8 text-muted" />
+            <p class="mt-3 text-sm font-medium text-muted">{{ t('doc.detail.lockedNotice') }}</p>
+          </div>
+        </template>
+        <template v-else-if="sectionPublic || canEdit">
           <div v-if="section?.content" class="doc-section-body text-base leading-relaxed">
             <BaseUeditorRender :json="isPaged ? narrowPageJson : section.content" />
           </div>

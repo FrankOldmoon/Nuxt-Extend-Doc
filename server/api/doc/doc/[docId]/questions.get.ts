@@ -20,12 +20,16 @@ import { resolveSectionRefs } from '../../../../utils/sectionRefs'
 import { buildSectionTree } from '../../../../utils/outline'
 import type { OutlineNode } from '../../../../utils/outline'
 import { docReadThrough, getDocVersion } from '../../../../utils/docReadCache'
+import { isSectionLockedBy, resolveDocAccess } from '../../../../utils/docAccess'
+import type { DocAccessResult } from '../../../../utils/docAccess'
 
 export interface DocChapterQuestions {
   sectionId: number
   title: string
   /** Distinct question codes embedded in this chapter's body (may be empty). */
   codes: string[]
+  /** Set when a gating module withholds this chapter (codes are stripped). */
+  locked?: boolean
   children?: DocChapterQuestions[]
 }
 
@@ -67,6 +71,19 @@ function collectQuestionCodes(node: unknown, out: string[]) {
   if (Array.isArray(n.content)) n.content.forEach(child => collectQuestionCodes(child, out))
 }
 
+/** Strip the codes of every chapter a gating module locked for this caller. */
+function applyLocks(chapters: DocChapterQuestions[], access: DocAccessResult | null): DocChapterQuestions[] {
+  if (!access) return chapters
+  return chapters.map((chapter) => {
+    const locked = isSectionLockedBy(access, chapter.sectionId)
+    return {
+      ...chapter,
+      ...(locked ? { locked: true, codes: [] } : {}),
+      ...(chapter.children?.length ? { children: applyLocks(chapter.children, access) } : {})
+    }
+  })
+}
+
 export default defineEventHandler(async (event): Promise<{ chapters: DocChapterQuestions[] }> => {
   const docId = Number(getRouterParam(event, 'docId'))
   if (!docId) {
@@ -89,7 +106,7 @@ export default defineEventHandler(async (event): Promise<{ chapters: DocChapterQ
   const canEdit = !!ctx?.role && roleCanTableAction(ctx.role.permissions, 'docDocs', 'update')
   const version = await getDocVersion(docId)
 
-  return docReadThrough(`doc:questions:${docId}:${canEdit ? 'editor' : 'reader'}`, version, async () => {
+  const payload = await docReadThrough(`doc:questions:${docId}:${canEdit ? 'editor' : 'reader'}`, version, async () => {
     const rows = await db
       .select({
         id: docSections.id,
@@ -123,4 +140,9 @@ export default defineEventHandler(async (event): Promise<{ chapters: DocChapterQ
 
     return { chapters: tree.map(toChapter) }
   })
+
+  // The chapter → codes map is shared by every reader, so the per-caller
+  // paywall is applied to the cached copy.
+  const access = await resolveDocAccess({ event, docId, userId: ctx?.user?.id ?? null, canEdit })
+  return { chapters: applyLocks(payload.chapters, access) }
 })

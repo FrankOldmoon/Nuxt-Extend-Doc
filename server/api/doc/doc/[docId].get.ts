@@ -14,13 +14,14 @@
  * No auth required. Only published (active) documents are publicly visible.
  */
 import { and, asc, eq, isNull } from 'drizzle-orm'
-import { db } from '~~/server/sdk'
+import { db, getSessionUser, roleCanTableAction } from '~~/server/sdk'
 import { createError } from 'h3'
 import { docCategories, docDocs, docSections } from '../../../database/schema'
 import { resolveSectionRefs } from '../../../utils/sectionRefs'
 import { buildSectionTree, stripTree } from '../../../utils/outline'
 import type { DocSectionOutline } from '../../../utils/outline'
 import { docReadThrough, getDocVersion } from '../../../utils/docReadCache'
+import { markLockedSections, resolveDocAccess } from '../../../utils/docAccess'
 
 export interface DocOutline {
   doc: {
@@ -32,6 +33,8 @@ export interface DocOutline {
   }
   /** Nested outline (up to 3 levels) of active sections in this doc. */
   sections: DocSectionOutline[]
+  /** Paywall payload of a gating module (price, purchase state…), when one is registered. */
+  access?: Record<string, unknown> | null
 }
 
 export default defineEventHandler(async (event): Promise<DocOutline> => {
@@ -41,7 +44,9 @@ export default defineEventHandler(async (event): Promise<DocOutline> => {
   }
 
   const version = await getDocVersion(docId)
-  return docReadThrough(`doc:outline:${docId}`, version, async () => {
+  // The outline itself is shared by every reader, so the per-caller lock flags
+  // are applied to the cached copy instead of being part of the cache key.
+  const outline = await docReadThrough(`doc:outline:${docId}`, version, async () => {
     const [doc] = await db
       .select({
         id: docDocs.id,
@@ -95,4 +100,15 @@ export default defineEventHandler(async (event): Promise<DocOutline> => {
       sections: stripTree(buildSectionTree(allSections))
     }
   })
+
+  const ctx = await getSessionUser(event)
+  const canEdit = !!ctx?.role && roleCanTableAction(ctx.role.permissions, 'docDocs', 'update')
+  const access = await resolveDocAccess({ event, docId, userId: ctx?.user?.id ?? null, canEdit })
+  if (!access) return outline
+
+  return {
+    ...outline,
+    sections: markLockedSections(outline.sections, access),
+    access: access.info ?? null
+  }
 })

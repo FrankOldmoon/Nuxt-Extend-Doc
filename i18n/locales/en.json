@@ -55,7 +55,8 @@
       "pageOf": "Page {current} / {total}",
       "modeScroll": "Scroll view",
       "modePaged": "Page view",
-      "switchMode": "Switch reading mode"
+      "switchMode": "Switch reading mode",
+      "lockedNotice": "This chapter is locked. Purchase the course to read it."
     },
     "editor": {
       "title": "Edit documents",
