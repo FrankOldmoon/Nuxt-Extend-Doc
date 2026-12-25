@@ -18,6 +18,7 @@ import {
   scrollToHeading,
   setHeadingHash
 } from '~~/app/utils/headingAnchor'
+import { ensureTocItemVisible, findActiveHeadingId } from '~~/app/utils/tocFollow'
 
 interface TocHeading { id: string, text: string, level: 1 | 2 | 3, codes: string[] }
 
@@ -127,18 +128,44 @@ const dataHeadings = computed<TocHeading[]>(() => {
 // ---- DOM-scanned headings (client only) ----
 const domHeadings = ref<TocHeading[]>([])
 const activeId = ref('')
+const navRef = ref<HTMLElement | null>(null)
 
 let rootEl: HTMLElement | null = null
-let observer: IntersectionObserver | null = null
+let boundRootEl: HTMLElement | null = null
+let scrollRaf = 0
 
 function headingId(index: number): string {
   return `doc-heading-${index + 1}`
 }
 
+/** Reading position → active heading (works for the article box and window scroll). */
+function updateActiveFromScroll() {
+  if (import.meta.server || !rootEl) return
+  if (scrollRaf) return
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0
+    if (!rootEl) return
+    const ids = domHeadings.value.map(h => h.id)
+    if (!ids.length) return
+    const id = findActiveHeadingId(rootEl, ids)
+    if (id && id !== activeId.value) activeId.value = id
+  })
+}
+
+function bindRootScroll(el: HTMLElement | null) {
+  if (boundRootEl === el) return
+  boundRootEl?.removeEventListener('scroll', updateActiveFromScroll)
+  boundRootEl = el
+  boundRootEl?.addEventListener('scroll', updateActiveFromScroll, { passive: true })
+}
+
 function scanDom() {
   domHeadings.value = []
   rootEl = document.querySelector(props.container)
-  if (!rootEl) return
+  if (!rootEl) {
+    bindRootScroll(null)
+    return
+  }
   const nodes = Array.from(rootEl.querySelectorAll('h1, h2, h3'))
   const list: TocHeading[] = []
   nodes.forEach((node, i) => {
@@ -153,21 +180,12 @@ function scanDom() {
   domHeadings.value = list
   completion.refresh()
 
-  observer?.disconnect()
-  if (list.length === 0) return
-  observer = new IntersectionObserver(
-    (entries) => {
-      const visible = entries
-        .filter(e => e.isIntersecting)
-        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
-      if (visible[0]) activeId.value = (visible[0].target as HTMLElement).id
-    },
-    { rootMargin: '-80px 0px -60% 0px', threshold: 0 }
-  )
-  for (const h of list) {
-    const el = document.getElementById(h.id)
-    if (el) observer.observe(el)
+  if (list.length === 0) {
+    bindRootScroll(null)
+    return
   }
+  bindRootScroll(rootEl)
+  updateActiveFromScroll()
 }
 
 function onClick(id: string) {
@@ -212,15 +230,31 @@ watch(() => [props.json, props.title], () => {
 onMounted(() => {
   retryScan()
   window.addEventListener('resize', onResize)
+  window.addEventListener('scroll', updateActiveFromScroll, { passive: true })
   window.addEventListener('hashchange', onHashChange)
   window.addEventListener('popstate', onHashChange)
 })
 onBeforeUnmount(() => {
-  observer?.disconnect()
+  bindRootScroll(null)
+  if (scrollRaf) {
+    cancelAnimationFrame(scrollRaf)
+    scrollRaf = 0
+  }
   window.removeEventListener('resize', onResize)
+  window.removeEventListener('scroll', updateActiveFromScroll)
   window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('popstate', onHashChange)
 })
+
+// Keep the highlighted row visible inside the TOC's own scroll column.
+async function scrollActiveTocItem(id: string) {
+  if (!id) return
+  await nextTick()
+  const item = navRef.value?.querySelector<HTMLElement>(`[data-toc-id="${id}"]`) ?? null
+  ensureTocItemVisible(navRef.value, item)
+}
+watch(activeId, (id) => { void scrollActiveTocItem(id) })
+watch(() => domHeadings.value.length, () => { void scrollActiveTocItem(activeId.value) })
 
 // Use data-precomputed headings on SSR; fall back to DOM-scanned on client.
 const scanned = computed<TocHeading[]>(() => {
@@ -257,7 +291,7 @@ defineExpose({ rescan: scanDom })
 </script>
 
 <template>
-  <nav class="toc" aria-label="Table of contents">
+  <nav ref="navRef" class="toc" aria-label="Table of contents">
     <!-- Keep the TOC title and progress pinned while the heading list scrolls. -->
     <div class="toc-sticky">
       <p class="toc-title">{{ t('doc.detail.onThisPage') }}</p>
@@ -279,6 +313,7 @@ defineExpose({ rescan: scanDom })
         <button
           type="button"
           class="toc-link flex items-center gap-1"
+          :data-toc-id="h.id"
           @click="onClick(h.id)"
         >
           <span class="flex-1 truncate">{{ h.text }}</span>
