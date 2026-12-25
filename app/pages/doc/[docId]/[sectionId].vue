@@ -125,6 +125,9 @@ interface NarrowPage {
 
 const DOC_READER_MODE_KEY = 'doc-reader-mode-v2'
 const isNarrow = ref(false)
+// SSR renders the buttons before Vue binds their click handlers. Keep them
+// disabled until hydration completes so early clicks are never silently lost.
+const hydrated = ref(false)
 const modePref = ref<'scroll' | 'paged' | null>(null)
 const narrowPageIndex = ref(0)
 
@@ -483,6 +486,7 @@ watch(isPaged, (paged) => {
   nextTick(() => scrollReaderTop())
 })
 onMounted(() => {
+  hydrated.value = true
   try {
     const saved = localStorage.getItem(DOC_READER_MODE_KEY)
     if (saved === 'scroll' || saved === 'paged') modePref.value = saved
@@ -672,6 +676,7 @@ watch(tocOpen, (open) => {
                 icon="i-lucide-file-down"
                 :label="t('doc.detail.exportNotesPdf')"
                 :title="t('doc.detail.exportNotesPdfTitle')"
+                :disabled="!hydrated"
                 @click="exportPdf('notes')"
               />
               <UButton
@@ -682,6 +687,7 @@ watch(tocOpen, (open) => {
                 icon="i-lucide-clipboard-list"
                 :label="t('doc.detail.exportQuestionsPdf')"
                 :title="t('doc.detail.exportQuestionsPdfTitle')"
+                :disabled="!hydrated"
                 @click="exportPdf('questions')"
               />
               <UButton
@@ -693,6 +699,7 @@ watch(tocOpen, (open) => {
                 :label="isPaged ? t('doc.detail.modeScroll') : t('doc.detail.modePaged')"
                 :title="t('doc.detail.switchMode')"
                 :aria-label="t('doc.detail.switchMode')"
+                :disabled="!hydrated"
                 @click="toggleReadingMode"
               />
             </div>
@@ -713,7 +720,7 @@ watch(tocOpen, (open) => {
             color="neutral"
             variant="soft"
             icon="i-lucide-chevron-left"
-            :disabled="narrowPageIndex <= 0"
+            :disabled="!hydrated || narrowPageIndex <= 0"
             :label="t('doc.detail.pagePrev')"
             @click="narrowPrevPage"
           />
@@ -726,7 +733,7 @@ watch(tocOpen, (open) => {
             color="neutral"
             variant="soft"
             trailing-icon="i-lucide-chevron-right"
-            :disabled="narrowPageIndex >= narrowPages.length - 1"
+            :disabled="!hydrated || narrowPageIndex >= narrowPages.length - 1"
             :label="t('doc.detail.pageNext')"
             @click="narrowNextPage"
           />
@@ -776,7 +783,7 @@ watch(tocOpen, (open) => {
           class="mt-6 grid gap-4 border-t border-default pt-6 sm:grid-cols-2"
         >
           <template v-if="isPaged">
-            <UButton v-if="narrowHasPrev" color="neutral" variant="soft" class="justify-start" @click="narrowPrevStep">
+            <UButton v-if="narrowHasPrev" color="neutral" variant="soft" class="justify-start" :disabled="!hydrated" @click="narrowPrevStep">
               <div class="flex items-center gap-2">
                 <UIcon name="i-lucide-arrow-left" class="size-4 shrink-0" />
                 <div class="min-w-0 text-left">
@@ -791,6 +798,7 @@ watch(tocOpen, (open) => {
               variant="soft"
               class="justify-end"
               :class="{ 'sm:col-start-2': !narrowHasPrev }"
+              :disabled="!hydrated"
               @click="narrowNextStep"
             >
               <div class="flex items-center gap-2">
