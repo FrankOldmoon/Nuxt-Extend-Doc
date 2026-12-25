@@ -45,6 +45,7 @@
       "access": "访客权限",
       "accessHint": "开启后，免登录用户可阅读本章节。",
       "privateNotice": "本节未开放，请登录后查看。",
+      "lockedNotice": "本章节已上锁，购买课程后即可学习。",
       "publicOn": "本章节已对免登录用户开放。",
       "publicOff": "本章节已设为私密。",
       "publicFailed": "更新访问权限失败。",
@@ -53,10 +54,14 @@
       "pagePrev": "上一页",
       "pageNext": "下一页",
       "pageOf": "第 {current} / {total} 页",
+      "learningGoalsPage": "学习目标",
       "modeScroll": "整页滚动",
       "modePaged": "分页阅读",
       "switchMode": "切换阅读模式",
-      "lockedNotice": "本章节已上锁，购买课程后即可学习。"
+      "exportNotesPdf": "导出笔记 PDF",
+      "exportNotesPdfTitle": "导出本章笔记 PDF",
+      "exportQuestionsPdf": "导出练习 PDF",
+      "exportQuestionsPdfTitle": "导出本章全部练习题 PDF（答案与解析在最后）"
     },
     "editor": {
       "title": "编辑文档",

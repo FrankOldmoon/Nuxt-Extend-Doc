@@ -16,10 +16,11 @@
  * `doc_*` tables on boot), so no course seed lives here.
  */
 import { eq } from 'drizzle-orm'
-import { db, schema as hostSchema, registerDrizzleSchema, registerDashboardTable } from '~~/server/sdk'
+import { db, schema as hostSchema, registerDrizzleSchema, registerDashboardTable, registerWhiteboardProvider } from '~~/server/sdk'
 import * as docSchema from '../database/schema'
 import { runDocMigrations } from '../database/migrate'
 import { syncHeaderNavigation } from '../utils/syncNav'
+import { docWhiteboardProvider } from '../utils/whiteboardProvider'
 import {
   docCategoryMeta,
   docDocMeta,
@@ -40,6 +41,10 @@ const DOC_MENU = [
 
 export default defineNitroPlugin(async () => {
   console.log('[doc] initializing doc module')
+
+  // Digital-human whiteboard material provider (owns all doc table access and
+  // enforces section visibility for the requesting actor).
+  registerWhiteboardProvider(docWhiteboardProvider)
 
   // 1. Make the doc tables discoverable by the generic dashboard.
   registerDrizzleSchema(docSchema)

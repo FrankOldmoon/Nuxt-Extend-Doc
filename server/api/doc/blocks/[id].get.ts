@@ -6,6 +6,7 @@ import { createError } from 'h3'
 import { pool } from '~~/server/sdk'
 import { normalizeKatexFonts } from '../../../utils/katexFonts'
 import { getBlockReporter } from '../../../utils/blocks'
+import { renderHtmlBlockMathInContent } from '~~/server/utils/htmlMath'
 
 export default defineEventHandler(async (event) => {
   const id = Number(getRouterParam(event, 'id'))
@@ -31,7 +32,7 @@ export default defineEventHandler(async (event) => {
     block: {
       id: Number(row.id),
       title: String(row.title ?? ''),
-      content: normalizeKatexFonts(row.content ?? { type: 'doc', content: [] }),
+      content: renderHtmlBlockMathInContent(normalizeKatexFonts(row.content ?? { type: 'doc', content: [] })),
       updatedAt: row.updated_at
     },
     reported: reported.rows.length > 0

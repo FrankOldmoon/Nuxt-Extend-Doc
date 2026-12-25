@@ -13,7 +13,11 @@
 import { useDocSectionPage, richTextToPlain, richTextHeadings, prefetchDocSection, invalidateDocSectionCache } from '../../../composables/useDoc'
 import type { DocSectionPage } from '../../../composables/useDoc'
 import { useUserDocsPermission } from '../../../composables/useUserDocsPermission'
+import { toRaw } from 'vue'
 import { usePageMeta, useJsonLd } from '~~/app/composables/usePageMeta'
+import { KEY_TERMS_CONTEXT } from '~~/app/composables/useKeyTerms'
+import { buildKeyTermMatcher, extractKeyTermsFromTiptap } from '~~/app/utils/keyTerms'
+import { clearHeadingHash, readHeadingHash, scrollToHeading, setHeadingHash } from '~~/app/utils/headingAnchor'
 import DocToc from '../../../components/doc/DocToc.vue'
 
 definePageMeta({ layout: 'doc-section' })
@@ -21,6 +25,12 @@ definePageMeta({ layout: 'doc-section' })
 const { t, locale } = useI18n()
 const toast = useToast()
 const route = useRoute()
+
+// Presentation overrides / playback state are read by the footer panels and the
+// page-view layout; resolve them up front so the paged-view computeds below can
+// include the reader header (Learning goals) as a synthetic home page.
+const ui = useDocUi()
+const { active: playActive, setSectionMeta } = useDocPlay()
 
 const docId = computed(() => Number(route.params.docId))
 const sectionId = computed(() => Number(route.params.sectionId))
@@ -51,9 +61,52 @@ watch(page, (value) => {
 
 const { canEdit } = useUserDocsPermission()
 
+function exportPdf(type: 'notes' | 'questions') {
+  if (!import.meta.client) return
+  const dId = Number(docId.value)
+  const sId = Number(sectionId.value)
+  if (!Number.isSafeInteger(dId) || dId <= 0 || !Number.isSafeInteger(sId) || sId <= 0) return
+  const url = `/api/igclass/export?type=${type}&docId=${dId}&sectionId=${sId}`
+  const link = document.createElement('a')
+  link.href = url
+  link.rel = 'noopener'
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}
+
 const doc = computed(() => shownPage.value?.doc ?? null)
 const section = computed(() => shownPage.value?.section ?? null)
 const sectionRef = computed(() => shownPage.value?.section?.ref ?? null)
+
+// ---- Paywall (a gating module may withhold chapters / expose a price) ----
+const access = computed(() => (shownPage.value?.access ?? null) as Record<string, unknown> | null)
+const sectionLocked = computed(() => shownPage.value?.section?.locked === true)
+const isFirstSection = computed(() => {
+  const first = Number(access.value?.firstSectionId ?? 0)
+  return Number.isSafeInteger(first) && first > 0 && first === Number(sectionId.value)
+})
+const showCourseHeader = computed(() => !!ui.courseHeader && isFirstSection.value && !playActive.value && !sectionLocked.value)
+
+/** After a purchase: drop every cached chapter of this course and reload. */
+const refreshOutline = inject<() => Promise<unknown> | void>('doc:refreshOutline', () => {})
+async function onCourseUnlocked(): Promise<void> {
+  if (import.meta.client) invalidateDocSectionCache(docId.value)
+  await refresh(true)
+  await refreshOutline()
+}
+
+// ---- Key terms: hover tips for vocabulary from the chapter's Key terms block ----
+const keyTermsContext = computed(() => {
+  const content = section.value?.content
+  if (!content) return null
+  const { terms, skipNodes } = extractKeyTermsFromTiptap(content)
+  const matcher = buildKeyTermMatcher(terms)
+  if (!matcher) return null
+  return { terms, matcher, skipNodes }
+})
+provide(KEY_TERMS_CONTEXT, keyTermsContext)
 const refSourceTo = computed(() => (sectionRef.value ? `/doc/${sectionRef.value.docId}/${sectionRef.value.sectionId}` : null))
 
 const readingTime = computed(() => docReadingTime(section.value?.content))
@@ -64,9 +117,13 @@ interface NarrowPage {
   title: string
   level: number
   nodes: any[]
+  /** URL hash id matching the TOC heading anchors (`heading-N`). */
+  anchorId?: string
+  /** Synthetic first page holding the reader header (e.g. Learning goals). */
+  kind?: 'content' | 'learning-goals'
 }
 
-const DOC_READER_MODE_KEY = 'doc-reader-mode'
+const DOC_READER_MODE_KEY = 'doc-reader-mode-v2'
 const isNarrow = ref(false)
 const modePref = ref<'scroll' | 'paged' | null>(null)
 const narrowPageIndex = ref(0)
@@ -76,9 +133,11 @@ function updateViewport(): void {
   isNarrow.value = window.innerWidth < 1024
 }
 
-// Narrow screens default to heading pagination; wide screens default to the
-// continuous scroll view. An explicit choice from the mode toggle wins.
-const isPaged = computed(() => (modePref.value ? modePref.value === 'paged' : isNarrow.value))
+// Chapter pages default to heading pagination (page view); an explicit choice
+// from the mode toggle still wins.
+const isPaged = computed(() => (modePref.value ? modePref.value === 'paged' : true))
+// Play mode narrates the whole section, so it always renders the full content.
+const effectivePaged = computed(() => isPaged.value && !playActive.value)
 
 function toggleReadingMode(): void {
   const next = isPaged.value ? 'scroll' : 'paged'
@@ -88,8 +147,12 @@ function toggleReadingMode(): void {
   } catch {
     // ignore storage failures (private mode)
   }
-  narrowPageIndex.value = 0
-  nextTick(() => scrollReaderTop())
+  if (next === 'scroll') {
+    nextTick(() => {
+      // Keep the URL hash navigation when switching to scroll view.
+      if (!readHeadingHash()) scrollReaderTop()
+    })
+  }
 }
 
 function flattenBlockNodes(nodes: any[]): any[] {
@@ -116,15 +179,65 @@ function htmlNodeText(node: any): string {
   return out
 }
 
-function splitSectionPages(json: any, fallbackTitle: string): NarrowPage[] {
+function tocHeadingText(node: any): string {
+  const parts: string[] = []
+  const walk = (n: any) => {
+    if (!n) return
+    if (n.type === 'text' && typeof n.text === 'string') parts.push(n.text)
+    if (Array.isArray(n.content)) n.content.forEach(walk)
+  }
+  walk(node)
+  return parts.join(' ').trim()
+}
+
+/** Mirror the TOC's heading numbering so page hashes match scroll-view anchors. */
+function buildHeadingAnchors(json: any, fallbackTitle: string): {
+  nodeIds: WeakMap<object, string>
+  firstId: string
+} {
+  const headings: Array<{ node?: any, text: string, level: number }> = []
+  const walk = (node: any) => {
+    if (!node || typeof node !== 'object') return
+    if (node.type === 'heading' && typeof node.attrs?.level === 'number'
+      && node.attrs.level >= 1 && node.attrs.level <= 3) {
+      const text = tocHeadingText(node)
+      if (text) headings.push({ node: toRaw(node), text, level: node.attrs.level })
+      return
+    }
+    if (Array.isArray(node.content)) node.content.forEach(walk)
+  }
+  walk(json)
+  if (fallbackTitle && !headings.some(h => h.level === 1 && h.text === fallbackTitle)) {
+    headings.unshift({ text: fallbackTitle, level: 1 })
+  }
+  const nodeIds = new WeakMap<object, string>()
+  let firstId = ''
+  headings.forEach((heading, i) => {
+    const id = `heading-${i + 1}`
+    if (!firstId) firstId = id
+    if (heading.node && typeof heading.node === 'object') {
+      nodeIds.set(toRaw(heading.node), id)
+    }
+  })
+  return { nodeIds, firstId }
+}
+
+function splitSectionPages(
+  json: any,
+  fallbackTitle: string,
+  anchors: WeakMap<object, string>,
+  firstAnchorId: string
+): NarrowPage[] {
   const rawNodes = json && Array.isArray(json.content) ? json.content : []
-  if (!rawNodes.length) return [{ index: 0, title: fallbackTitle, level: 1, nodes: [] }]
+  if (!rawNodes.length) {
+    return [{ index: 0, title: fallbackTitle, level: 1, nodes: [], anchorId: firstAnchorId || undefined }]
+  }
   const nodes = flattenBlockNodes(rawNodes)
   const pages: NarrowPage[] = []
   let current: NarrowPage | null = null
   const ensureIntro = () => {
     if (current) return
-    current = { index: pages.length, title: fallbackTitle, level: 1, nodes: [] }
+    current = { index: pages.length, title: fallbackTitle, level: 1, nodes: [], anchorId: firstAnchorId || undefined }
     pages.push(current)
   }
   for (let i = 0; i < nodes.length; i++) {
@@ -134,7 +247,8 @@ function splitSectionPages(json: any, fallbackTitle: string): NarrowPage[] {
       if (level >= 1 && level <= 4) {
         const text = htmlNodeText(node).trim()
         if (text !== '') {
-          current = { index: pages.length, title: text, level, nodes: [node] }
+          const anchorId = anchors.get(toRaw(node))
+          current = { index: pages.length, title: text, level, nodes: [node], anchorId }
           pages.push(current)
           continue
         }
@@ -143,15 +257,48 @@ function splitSectionPages(json: any, fallbackTitle: string): NarrowPage[] {
     ensureIntro()
     if (current) current.nodes.push(node)
   }
-  if (!pages.length) pages.push({ index: 0, title: fallbackTitle, level: 1, nodes: [] })
+  if (!pages.length) {
+    pages.push({ index: 0, title: fallbackTitle, level: 1, nodes: [], anchorId: firstAnchorId || undefined })
+  }
   return pages
 }
 
-const narrowPages = computed<NarrowPage[]>(() => splitSectionPages(section.value?.content, section.value?.title ?? ''))
+const hasReaderHeader = computed(() => {
+  if (playActive.value || !ui.readerHeader || !section.value?.content) return false
+  const check = ui.readerHeaderHasContent
+  return check ? check(section.value.content, section.value.title, section.value.meta) : true
+})
+
+const headingAnchors = computed(() => buildHeadingAnchors(
+  section.value?.content,
+  section.value?.title ?? ''
+))
+const contentNarrowPages = computed<NarrowPage[]>(() => splitSectionPages(
+  section.value?.content,
+  section.value?.title ?? '',
+  headingAnchors.value.nodeIds,
+  headingAnchors.value.firstId
+))
+const narrowPages = computed<NarrowPage[]>(() => {
+  const pages = contentNarrowPages.value
+  if (!hasReaderHeader.value) return pages
+  return [
+    { index: 0, title: t('doc.detail.learningGoalsPage'), level: 1, nodes: [], kind: 'learning-goals' },
+    ...pages.map((page, i) => ({ ...page, index: i + 1 }))
+  ]
+})
 const currentNarrowPage = computed<NarrowPage | null>(() => {
   if (!narrowPages.value.length) return null
   const idx = Math.min(Math.max(narrowPageIndex.value, 0), narrowPages.value.length - 1)
   return narrowPages.value[idx] ?? null
+})
+const isLearningGoalsPage = computed(() => isPaged.value && currentNarrowPage.value?.kind === 'learning-goals')
+const showReaderHeader = computed(() => hasReaderHeader.value && (!isPaged.value || isLearningGoalsPage.value))
+// Completion/TOC heading ids map to the content pages only; the synthetic
+// Learning goals page has no heading segment (`-1`).
+const tocPageIndex = computed(() => {
+  if (!isPaged.value) return -1
+  return hasReaderHeader.value ? narrowPageIndex.value - 1 : narrowPageIndex.value
 })
 const narrowPageJson = computed(() => ({
   type: 'doc',
@@ -179,9 +326,111 @@ function scrollReaderTop(): void {
   if (article) article.scrollTop = 0
 }
 
-function gotoNarrowPage(index: number): void {
+function syncHashToPage(index: number): void {
+  if (!import.meta.client) return
+  const anchorId = narrowPages.value[index]?.anchorId
+  if (anchorId) setHeadingHash(anchorId, 'replace')
+  else clearHeadingHash('replace')
+}
+
+function findPageIndexByHash(rawHash: string): number {
+  const hash = String(rawHash ?? '').trim()
+  if (!hash) return -1
+  const pages = narrowPages.value
+  for (let i = 0; i < pages.length; i++) {
+    if (pages[i]?.anchorId === hash) return i
+  }
+  // `heading-1` is the section title (article header), which maps to the first
+  // content page rather than body content in scroll view.
+  if (hash === headingAnchors.value.firstId && pages.length) {
+    const offset = hasReaderHeader.value ? 1 : 0
+    return Math.min(offset, pages.length - 1)
+  }
+  // Accept a human-readable heading title hash as a fallback too.
+  const normalized = hash.replace(/\s+/g, ' ').trim().toLowerCase()
+  for (let i = 0; i < pages.length; i++) {
+    const title = (pages[i]?.title ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
+    if (title && title === normalized) return i
+  }
+  return -1
+}
+
+function applyHashToPagedView(): boolean {
+  if (!import.meta.client || !isPaged.value) return false
+  const hash = readHeadingHash()
+  if (!hash) return false
+  const index = findPageIndexByHash(hash)
+  if (index < 0) return false
+  if (narrowPageIndex.value !== index) {
+    narrowPageIndex.value = index
+    nextTick(() => scrollReaderTop())
+  }
+  return true
+}
+
+let pendingHashScroll: ReturnType<typeof setTimeout> | null = null
+
+function cancelPendingHashScroll(): void {
+  if (pendingHashScroll) {
+    clearTimeout(pendingHashScroll)
+    pendingHashScroll = null
+  }
+}
+
+function resolveHashHeadingElement(hash: string): HTMLElement | null {
+  if (!import.meta.client || !hash) return null
+  const existing = document.getElementById(hash)
+  if (existing) return existing
+  const headingMatch = /^heading-(\d+)$/.exec(hash)
+  if (headingMatch) {
+    const index = Number(headingMatch[1]) - 1
+    const headings = document.querySelectorAll<HTMLElement>('.doc-article h1, .doc-article h2, .doc-article h3')
+    const el = headings[index]
+    if (el) {
+      el.id = hash
+      return el
+    }
+  }
+  const normalized = hash.replace(/\s+/g, ' ').trim().toLowerCase()
+  if (!normalized) return null
+  const headings = Array.from(
+    document.querySelectorAll<HTMLElement>('.doc-article h1, .doc-article h2, .doc-article h3, .doc-article h4')
+  )
+  return headings.find(node => (node.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase() === normalized) ?? null
+}
+
+function scrollToHashInScrollView(behavior: ScrollBehavior = 'auto', attempt = 0): void {
+  if (!import.meta.client || isPaged.value) return
+  cancelPendingHashScroll()
+  const hash = readHeadingHash()
+  if (!hash) return
+  if (resolveHashHeadingElement(hash)) {
+    scrollToHeading(hash, behavior)
+    return
+  }
+  if (attempt >= 50) return
+  // Headings/body may still be rendering after hydration; retry briefly.
+  pendingHashScroll = setTimeout(() => scrollToHashInScrollView(behavior, attempt + 1), 100)
+}
+
+function onHeadingHashChange(): void {
+  if (!import.meta.client) return
+  if (!isPaged.value) {
+    scrollToHashInScrollView('smooth')
+    return
+  }
+  const index = findPageIndexByHash(readHeadingHash())
+  if (index < 0) return
+  if (narrowPageIndex.value !== index) {
+    narrowPageIndex.value = index
+  }
+  nextTick(() => scrollReaderTop())
+}
+
+function gotoNarrowPage(index: number, options: { syncHash?: boolean } = {}): void {
   if (index < 0 || index >= narrowPages.value.length) return
   narrowPageIndex.value = index
+  if (options.syncHash !== false) syncHashToPage(index)
   nextTick(() => scrollReaderTop())
 }
 
@@ -209,14 +458,29 @@ function narrowNextStep(): void {
   if (shownPage.value?.next) void navigateTo(`/doc/${docId.value}/${shownPage.value.next.id}`)
 }
 
-watch(sectionId, () => {
+function resetNarrowPageForSection(): void {
   narrowPageIndex.value = 0
-})
-watch(() => section.value?.content, () => {
-  narrowPageIndex.value = 0
-})
-watch(isPaged, () => {
-  narrowPageIndex.value = 0
+  cancelPendingHashScroll()
+  if (!import.meta.client) return
+  if (!isPaged.value) {
+    nextTick(() => scrollToHashInScrollView('auto'))
+    return
+  }
+  nextTick(() => {
+    if (isPaged.value) applyHashToPagedView()
+  })
+}
+watch(sectionId, resetNarrowPageForSection)
+watch(() => section.value?.content, resetNarrowPageForSection)
+watch(isPaged, (paged) => {
+  cancelPendingHashScroll()
+  if (!paged) {
+    nextTick(() => scrollToHashInScrollView('auto'))
+    return
+  }
+  const index = findPageIndexByHash(readHeadingHash())
+  narrowPageIndex.value = index >= 0 ? index : 0
+  nextTick(() => scrollReaderTop())
 })
 onMounted(() => {
   try {
@@ -227,9 +491,16 @@ onMounted(() => {
   }
   updateViewport()
   window.addEventListener('resize', updateViewport)
+  window.addEventListener('hashchange', onHeadingHashChange)
+  window.addEventListener('popstate', onHeadingHashChange)
+  if (isPaged.value) nextTick(() => applyHashToPagedView())
+  else nextTick(() => scrollToHashInScrollView('auto'))
 })
 onBeforeUnmount(() => {
+  cancelPendingHashScroll()
   window.removeEventListener('resize', updateViewport)
+  window.removeEventListener('hashchange', onHeadingHashChange)
+  window.removeEventListener('popstate', onHeadingHashChange)
 })
 
 /** Whether the current section is readable by anonymous visitors. */
@@ -303,7 +574,6 @@ useJsonLd(() => ({
 
 // ---- Mobile: TOC drawer (the directory drawer lives in the layout) ----
 // A module may replace the TOC component (see `useDocUi`).
-const ui = useDocUi()
 const tocComponent = computed(() => ui.toc ?? DocToc)
 
 const tocOpen = ref(false)
@@ -311,39 +581,24 @@ const drawerTocRef = ref<{ rescan?: () => void } | null>(null)
 
 function onSelectTocPage(payload: { id?: string, text?: string, index?: number }) {
   if (!isPaged.value) return
+  const id = String(payload?.id ?? '')
   const title = String(payload?.text ?? '')
-  let target = -1
-  for (let i = 0; i < narrowPages.value.length; i++) {
-    if (narrowPages.value[i].title === title) {
-      target = i
-      break
+  let target = id ? findPageIndexByHash(id) : -1
+  if (target < 0) {
+    for (let i = 0; i < narrowPages.value.length; i++) {
+      if (narrowPages.value[i].title === title) {
+        target = i
+        break
+      }
     }
   }
-  if (target < 0 && title !== '' && section.value?.title === title) target = 0
+  if (target < 0 && title !== '' && section.value?.title === title) target = hasReaderHeader.value ? 1 : 0
   if (target >= 0) {
     gotoNarrowPage(target)
     tocOpen.value = false
   }
 }
 
-const { active: playActive, setSectionMeta } = useDocPlay()
-
-// ---- Paywall (a gating module may withhold chapters / expose a price) ----
-const access = computed(() => (shownPage.value?.access ?? null) as Record<string, unknown> | null)
-const sectionLocked = computed(() => shownPage.value?.section?.locked === true)
-const isFirstSection = computed(() => {
-  const first = Number(access.value?.firstSectionId ?? 0)
-  return Number.isSafeInteger(first) && first > 0 && first === Number(sectionId.value)
-})
-const showCourseHeader = computed(() => !!ui.courseHeader && isFirstSection.value && !playActive.value && !sectionLocked.value)
-
-/** After a purchase: drop every cached chapter of this course and reload. */
-const refreshOutline = inject<() => Promise<unknown> | void>('doc:refreshOutline', () => {})
-async function onCourseUnlocked(): Promise<void> {
-  if (import.meta.client) invalidateDocSectionCache(docId.value)
-  await refresh(true)
-  await refreshOutline()
-}
 watchEffect(() => {
   setSectionMeta((shownPage.value?.section as { meta?: Record<string, unknown> | null } | null)?.meta ?? null)
 })
@@ -408,18 +663,39 @@ watch(tocOpen, (open) => {
               <UIcon name="i-lucide-link" class="size-3.5" />
               {{ t('doc.detail.refFrom', { title: sectionRef.docTitle || sectionRef.sectionId }) }}
             </NuxtLink>
-            <UButton
-              v-if="!playActive"
-              class="ml-auto"
-              size="xs"
-              color="neutral"
-              variant="soft"
-              :icon="isPaged ? 'i-lucide-scroll-text' : 'i-lucide-book-open'"
-              :label="isPaged ? t('doc.detail.modeScroll') : t('doc.detail.modePaged')"
-              :title="t('doc.detail.switchMode')"
-              :aria-label="t('doc.detail.switchMode')"
-              @click="toggleReadingMode"
-            />
+            <div class="ml-auto flex flex-wrap items-center gap-1.5">
+              <UButton
+                v-if="!playActive && section?.content && !sectionLocked"
+                size="xs"
+                color="neutral"
+                variant="soft"
+                icon="i-lucide-file-down"
+                :label="t('doc.detail.exportNotesPdf')"
+                :title="t('doc.detail.exportNotesPdfTitle')"
+                @click="exportPdf('notes')"
+              />
+              <UButton
+                v-if="!playActive && section?.content && !sectionLocked"
+                size="xs"
+                color="neutral"
+                variant="soft"
+                icon="i-lucide-clipboard-list"
+                :label="t('doc.detail.exportQuestionsPdf')"
+                :title="t('doc.detail.exportQuestionsPdfTitle')"
+                @click="exportPdf('questions')"
+              />
+              <UButton
+                v-if="!playActive && !sectionLocked"
+                size="xs"
+                color="neutral"
+                variant="soft"
+                :icon="isPaged ? 'i-lucide-scroll-text' : 'i-lucide-book-open'"
+                :label="isPaged ? t('doc.detail.modeScroll') : t('doc.detail.modePaged')"
+                :title="t('doc.detail.switchMode')"
+                :aria-label="t('doc.detail.switchMode')"
+                @click="toggleReadingMode"
+              />
+            </div>
           </div>
           <h1 class="text-3xl font-bold tracking-tight text-highlighted">{{ section?.title }}</h1>
         </header>
@@ -428,17 +704,8 @@ watch(tocOpen, (open) => {
           <div class="h-full w-1/2 animate-pulse rounded-full bg-primary" />
         </div>
 
-        <component
-          :is="ui.readerHeader"
-          v-if="!playActive && ui.readerHeader && section?.content"
-          :doc-id="docId"
-          :section-id="sectionId"
-          :section-title="section?.title"
-          :section-content="section?.content"
-        />
-
         <div
-          v-if="isPaged && narrowPages.length > 0"
+          v-if="effectivePaged && narrowPages.length > 0 && !sectionLocked"
           class="mb-5 flex items-center justify-between gap-3 rounded-xl border border-default bg-elevated/50 px-3 py-2.5"
         >
           <UButton
@@ -465,6 +732,16 @@ watch(tocOpen, (open) => {
           />
         </div>
 
+        <component
+          :is="ui.readerHeader"
+          v-if="showReaderHeader"
+          :doc-id="docId"
+          :section-id="sectionId"
+          :section-title="section?.title"
+          :section-content="section?.content"
+          :section-meta="section?.meta"
+        />
+
         <!-- Paywalled chapter: the server withheld the body. -->
         <template v-if="sectionLocked">
           <component
@@ -482,10 +759,10 @@ watch(tocOpen, (open) => {
           </div>
         </template>
         <template v-else-if="sectionPublic || canEdit">
-          <div v-if="section?.content" class="doc-section-body text-base leading-relaxed">
-            <BaseUeditorRender :json="isPaged ? narrowPageJson : section.content" />
+          <div v-if="section?.content && !isLearningGoalsPage" class="doc-section-body text-base leading-relaxed">
+            <BaseUeditorRender :json="effectivePaged ? narrowPageJson : section.content" />
           </div>
-          <p v-else class="py-12 text-center text-muted">{{ t('doc.detail.emptySection') }}</p>
+          <p v-else-if="!isLearningGoalsPage" class="py-12 text-center text-muted">{{ t('doc.detail.emptySection') }}</p>
         </template>
         <!-- Private + no edit permission → the server sent no body; show notice. -->
         <div v-else class="py-14 text-center">
@@ -622,10 +899,10 @@ watch(tocOpen, (open) => {
             container=".doc-article"
             :json="section?.content"
             :title="section?.title"
-            :paged="isPaged"
-            :active-title="currentNarrowPage?.title ?? ''"
-            :active-json="isPaged ? narrowPageJson : section?.content"
-            :page-index="isPaged ? narrowPageIndex : -1"
+            :paged="effectivePaged"
+            :active-title="effectivePaged ? (currentNarrowPage?.title ?? '') : ''"
+            :active-json="effectivePaged ? narrowPageJson : section?.content"
+            :page-index="effectivePaged ? tocPageIndex : -1"
             @select-page="onSelectTocPage"
           />
         </div>
@@ -642,10 +919,10 @@ watch(tocOpen, (open) => {
           container=".doc-article"
           :json="section?.content"
           :title="section?.title"
-          :paged="isPaged"
-          :active-title="currentNarrowPage?.title ?? ''"
-          :active-json="isPaged ? narrowPageJson : section?.content"
-          :page-index="isPaged ? narrowPageIndex : -1"
+          :paged="effectivePaged"
+          :active-title="effectivePaged ? (currentNarrowPage?.title ?? '') : ''"
+          :active-json="effectivePaged ? narrowPageJson : section?.content"
+          :page-index="effectivePaged ? tocPageIndex : -1"
           @select-page="onSelectTocPage"
         />
         </div>

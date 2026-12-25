@@ -762,6 +762,7 @@ onBeforeUnmount(() => {
     </UModal>
 
     <AppDocPlayHud />
+    <AppDocPlayAvatar />
   </NuxtLayout>
 </template>
 

@@ -24,6 +24,7 @@ import { isSectionLockedBy, markLockedSections, resolveDocAccess } from '../../.
 import { normalizeKatexFonts } from '../../../../utils/katexFonts'
 import { hydrateDocBlocks } from '../../../../utils/blocks'
 import { compactHtmlBlockAssets } from '../../../../utils/htmlBlockAssets'
+import { renderHtmlBlockMathInContent } from '~~/server/utils/htmlMath'
 
 export interface DocSectionPage {
   doc: {
@@ -126,7 +127,9 @@ export default defineEventHandler(async (event): Promise<DocSectionPage> => {
     // Reusable `igcseBlock` references are expanded from `doc_blocks`, then
     // embedded KaTeX font data URIs are rewritten to static font URLs.
     const expandedContent = (isPublic || canEdit) && !locked ? await hydrateDocBlocks(section.content ?? null) : null
-    const sectionContent = expandedContent ? compactHtmlBlockAssets(normalizeKatexFonts(expandedContent)) : null
+    const sectionContent = expandedContent
+      ? renderHtmlBlockMathInContent(compactHtmlBlockAssets(normalizeKatexFonts(expandedContent)))
+      : null
 
     let refInfo: { docId: number, sectionId: number, docTitle: string } | null = null
     if (section.ref) {

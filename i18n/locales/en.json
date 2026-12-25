@@ -45,6 +45,7 @@
       "access": "Visitor access",
       "accessHint": "When enabled, anonymous users can read this section.",
       "privateNotice": "This section is not open to anonymous users.",
+      "lockedNotice": "This chapter is locked. Purchase the course to read it.",
       "publicOn": "This section is now open to anonymous users.",
       "publicOff": "This section is now private.",
       "publicFailed": "Failed to update access.",
@@ -53,10 +54,14 @@
       "pagePrev": "Previous page",
       "pageNext": "Next page",
       "pageOf": "Page {current} / {total}",
+      "learningGoalsPage": "Learning goals",
       "modeScroll": "Scroll view",
       "modePaged": "Page view",
       "switchMode": "Switch reading mode",
-      "lockedNotice": "This chapter is locked. Purchase the course to read it."
+      "exportNotesPdf": "Export notes PDF",
+      "exportNotesPdfTitle": "Export this chapter's notes as PDF",
+      "exportQuestionsPdf": "Export questions PDF",
+      "exportQuestionsPdfTitle": "Export all practice questions of this chapter as PDF (answers and explanations at the end)"
     },
     "editor": {
       "title": "Edit documents",
