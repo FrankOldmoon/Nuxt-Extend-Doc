@@ -444,8 +444,9 @@ provide('doc:refreshOutline', async () => { await refreshOutline() })
 provide('doc:chapters', chapters)
 
 // ---- SSR bootstrap: load chapters + question progress before rendering ----
-// Without this the TOC checkmarks only appeared after a client-side round trip.
-const readerBootstrap = useAsyncData(
+// Without this the TOC checkmarks / learning-goal metrics only appeared after
+// a client-side round trip. Awaiting makes the state part of the SSR HTML.
+await useAsyncData(
   `doc:reader-bootstrap-${docId.value}`,
   async () => {
     if (!isLoggedIn.value || !needsChapters.value) return true
@@ -463,6 +464,34 @@ const readerBootstrap = useAsyncData(
     } finally {
       chaptersLoading.value = false
     }
+    return true
+  },
+  { default: () => true }
+)
+
+// ---- SSR bootstrap: seen blocks for the current section ----
+// The learning-goals panel (and heading completion) derive their reading
+// metrics from this state, so load it before the page renders on the server.
+const seenBlocks = useState<Record<string, Record<string, true>>>('reader:seen-blocks', () => ({}))
+await useAsyncData(
+  `doc:reader-seen-bootstrap-${docId.value}-${sectionId.value}`,
+  async () => {
+    if (!isLoggedIn.value) return true
+    const sectionKey = `${docId.value}:${sectionId.value}`
+    if (Object.keys(seenBlocks.value[sectionKey] ?? {}).length) return true
+    try {
+      const res = await requestFetch<{ keys?: string[] }>('/api/doc/reader/seen', {
+        query: { docId: docId.value, sectionId: sectionId.value }
+      })
+      const keys = Array.isArray(res?.keys) ? res.keys : []
+      if (keys.length) {
+        const bucket = { ...(seenBlocks.value[sectionKey] ?? {}) }
+        for (const key of keys) {
+          if (key) bucket[key] = true
+        }
+        seenBlocks.value = { ...seenBlocks.value, [sectionKey]: bucket }
+      }
+    } catch { /* ignore: guests / transient errors */ }
     return true
   },
   { default: () => true }

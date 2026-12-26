@@ -124,11 +124,23 @@ interface NarrowPage {
 }
 
 const DOC_READER_MODE_KEY = 'doc-reader-mode-v2'
+const DOC_READER_MODE_COOKIE = 'doc_reader_mode'
 const isNarrow = ref(false)
 // SSR renders the buttons before Vue binds their click handlers. Keep them
 // disabled until hydration completes so early clicks are never silently lost.
 const hydrated = ref(false)
-const modePref = ref<'scroll' | 'paged' | null>(null)
+// Persist the mode choice in a cookie (not only localStorage) so SSR renders
+// the same mode as the client. With localStorage the server always rendered
+// paged and the page snapped to scroll after mount.
+const modeCookie = useCookie<'scroll' | 'paged' | null>(DOC_READER_MODE_COOKIE, {
+  path: '/',
+  sameSite: 'lax',
+  maxAge: 60 * 60 * 24 * 365
+})
+const cookieMode = modeCookie.value
+const modePref = ref<'scroll' | 'paged' | null>(
+  cookieMode === 'scroll' || cookieMode === 'paged' ? cookieMode : null
+)
 const narrowPageIndex = ref(0)
 
 function updateViewport(): void {
@@ -145,11 +157,7 @@ const effectivePaged = computed(() => isPaged.value && !playActive.value)
 function toggleReadingMode(): void {
   const next = isPaged.value ? 'scroll' : 'paged'
   modePref.value = next
-  try {
-    localStorage.setItem(DOC_READER_MODE_KEY, next)
-  } catch {
-    // ignore storage failures (private mode)
-  }
+  modeCookie.value = next
   if (next === 'scroll') {
     nextTick(() => {
       // Keep the URL hash navigation when switching to scroll view.
@@ -487,9 +495,18 @@ watch(isPaged, (paged) => {
 })
 onMounted(() => {
   hydrated.value = true
+  // Readers who picked a mode before it lived in a cookie still have the old
+  // localStorage value: migrate it once. Cookie-backed readers already got the
+  // right mode from SSR, so nothing switches after mount.
   try {
     const saved = localStorage.getItem(DOC_READER_MODE_KEY)
-    if (saved === 'scroll' || saved === 'paged') modePref.value = saved
+    if (saved === 'scroll' || saved === 'paged') {
+      if (!modePref.value) {
+        modePref.value = saved
+        modeCookie.value = saved
+      }
+      localStorage.removeItem(DOC_READER_MODE_KEY)
+    }
   } catch {
     // ignore storage failures
   }
